@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { VLayout } from 'vuetify/components'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
@@ -17,33 +17,22 @@ const insurerOptions = [{ title: 'AXA Seguros S.A.', value: 'i-1' }]
 const modalityOptions = [{ title: 'Executante construtor', value: 'Executante construtor' }]
 
 /**
- * `useIsMobile()` deriva `isMobile` de `window.matchMedia('(max-width: 1023px)')`, lido uma vez
- * no `onMounted`. Diferente de `useDisplay()` do Vuetify (usado em `LinkMatrix`/`PendingTable`),
- * que lê `window.innerWidth` direto — aqui `window.innerWidth` não basta: o `matchMedia` nativo
- * do happy-dom, neste ambiente de teste (`@vitest-environment nuxt`, janela criada via
- * `GlobalWindow` solto, sem `Browser`/`Page`), nunca resolve regras nomeadas (`max-width` etc.) —
- * `matchesRule` depende de `WindowBrowserContext(window).getSettings()`, que só existe quando a
- * janela está associada a um `BrowserFrame`; sem essa associação, toda regra retorna `false`,
- * independente de `innerWidth` (confirmado isolado antes de escrever estes testes). Por isso o
- * viewport é forçado mockando `window.matchMedia` diretamente, não manipulando `innerWidth` (o
- * mecanismo de `tests/unit/components/link-matrix.nuxt.spec.ts` não se aplica a este composable).
+ * IMPORTANT 2 (code review final): o componente trocou `useIsMobile()` (matchMedia) por
+ * `useDisplay()` do Vuetify — o mesmo mecanismo de `CatalogTable`/`PendingTable`/`LinkMatrix`
+ * (breakpoint único `lg` = 1280px, ver a nota em `link-matrix.nuxt.spec.ts`). O viewport agora é
+ * forçado via `window.innerWidth`, como nos specs irmãos — o mock de `matchMedia` que este spec
+ * usava (quando o componente ainda dependia de `useIsMobile()`) foi removido; sem essa troca, o
+ * spec continuaria "passando" mesmo que a correção do Important 2 fosse revertida (ele nunca
+ * exercitaria o `useDisplay()` real).
  */
-function mockIsMobile(matches: boolean) {
-  const mediaQueryList = {
-    matches,
-    media: '(max-width: 1023px)',
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }
-  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue(mediaQueryList))
+function forceMobileViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  window.dispatchEvent(new Event('resize'))
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
+function forceDesktopViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+  window.dispatchEvent(new Event('resize'))
+}
 
 // `VNavigationDrawer` (base do `SiNavigationDrawer`) exige um `VLayout` ancestral (injeção
 // `vuetify:layout`) — sem ele o Vuetify lança "Could not find injected layout" mesmo fechado.
@@ -146,7 +135,7 @@ describe('RN-043 — drawer de filtros avançados da curadoria de Coberturas Adi
   })
 
   it('no mobile, vira bottom sheet de largura total (location="bottom", classe de folha)', async () => {
-    mockIsMobile(true)
+    forceMobileViewport()
 
     const { wrapper } = await mountDrawer({
       modelValue: true,
@@ -159,7 +148,7 @@ describe('RN-043 — drawer de filtros avançados da curadoria de Coberturas Adi
   })
 
   it('no desktop, não carrega a classe de bottom sheet (drawer lateral)', async () => {
-    mockIsMobile(false)
+    forceDesktopViewport()
 
     const { wrapper } = await mountDrawer({
       modelValue: true,
@@ -172,7 +161,7 @@ describe('RN-043 — drawer de filtros avançados da curadoria de Coberturas Adi
   })
 
   it('no mobile, os botões do rodapé carregam a classe que garante os 44px de alvo de toque (ADR-017)', async () => {
-    mockIsMobile(true)
+    forceMobileViewport()
 
     const { wrapper } = await mountDrawer({
       modelValue: true,
@@ -186,7 +175,7 @@ describe('RN-043 — drawer de filtros avançados da curadoria de Coberturas Adi
   })
 
   it('no desktop, os botões do rodapé não carregam a classe de alvo de toque mobile', async () => {
-    mockIsMobile(false)
+    forceDesktopViewport()
 
     const { wrapper } = await mountDrawer({
       modelValue: true,

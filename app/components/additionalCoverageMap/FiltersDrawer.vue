@@ -19,6 +19,15 @@
  * recortes "Situação da cobertura" e "Situação do vínculo" não filtram nada lá (`filterPending`
  * os ignora, ver `useAdditionalCoverageCuration.ts`). Com `mode="pending"` os dois somem do
  * drawer, para o Administrador não aplicar um filtro que não tem efeito algum na aba atual.
+ *
+ * Breakpoint mobile (Important 2, code review final): `useDisplay().mobile` do Vuetify
+ * (< 1280px, `lg`), o MESMO mecanismo de `CatalogTable`/`PendingTable`/`LinkMatrix` — não
+ * `useIsMobile()` (matchMedia, < 1024px). Antes deste drawer usava `useIsMobile()` por espelhar
+ * `quotations/FiltersDrawer.vue` estruturalmente; mas toda a CSS desta jornada (inclusive o
+ * `@media` de `coberturas-adicionais/index.vue`) já está alinhada a 1279.98px — com dois
+ * mecanismos de detecção divergentes, a faixa 1024–1279px via o drawer decidir "desktop" (lateral,
+ * botões de 36px) enquanto os componentes irmãos já mostravam cards. `quotations/FiltersDrawer.vue`
+ * e `useIsMobile()` NÃO mudam — fora de escopo, outras telas dependem deles.
  */
 import type { CurationCriteria } from '~/composables/useAdditionalCoverageCuration'
 import {
@@ -46,7 +55,7 @@ const emit = defineEmits<{
   'clear': []
 }>()
 
-const { isMobile } = useIsMobile()
+const { mobile: isMobile } = useDisplay()
 
 const draft = ref<AdditionalCoverageFilters>({ ...props.filters })
 
