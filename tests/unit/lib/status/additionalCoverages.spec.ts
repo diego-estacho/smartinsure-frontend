@@ -31,6 +31,16 @@ describe('RN-108 — disponibilidade da Cobertura Adicional na curadoria', () =>
     expect(getAdditionalCoverageAvailabilityView(null).known).toBe(false)
     expect(getAdditionalCoverageAvailabilityView(undefined).known).toBe(false)
   })
+
+  it.each(['constructor', 'toString', '__proto__'])(
+    'degrada para Desconhecida em vez de herdar de Object.prototype (%s)',
+    (value) => {
+      const view = getAdditionalCoverageAvailabilityView(value)
+
+      expect(view.known).toBe(false)
+      expect(view.label).toBe('Desconhecida')
+    },
+  )
 })
 
 describe('RN-044 — situação do vínculo na curadoria', () => {
@@ -45,6 +55,16 @@ describe('RN-044 — situação do vínculo na curadoria', () => {
     expect(view.known).toBe(false)
     expect(view.label).toBe('Desconhecida')
   })
+
+  it.each(['constructor', 'toString', '__proto__'])(
+    'degrada para Desconhecida em vez de herdar de Object.prototype (%s)',
+    (value) => {
+      const view = getImportedCoverageLinkStatusView(value)
+
+      expect(view.known).toBe(false)
+      expect(view.label).toBe('Desconhecida')
+    },
+  )
 })
 
 describe('mapas existentes — status da Cobertura Adicional canônica (regressão)', () => {

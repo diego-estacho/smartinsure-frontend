@@ -114,14 +114,27 @@ const additionalCoverageAvailabilityViews = {
   [additionalCoverageAvailabilities.inactivated]: { label: 'Inativada', color: 'error' },
 } as const satisfies Record<AdditionalCoverageAvailability, Omit<AdditionalCoverageAvailabilityView, 'known'>>
 
+export function isAdditionalCoverageAvailability(
+  value: string | null | undefined,
+): value is AdditionalCoverageAvailability {
+  return (
+    value === additionalCoverageAvailabilities.offered
+    || value === additionalCoverageAvailabilities.noActiveLink
+    || value === additionalCoverageAvailabilities.inactivated
+  )
+}
+
 export function getAdditionalCoverageAvailabilityView(
   value: string | null | undefined,
 ): AdditionalCoverageAvailabilityView {
-  const view = additionalCoverageAvailabilityViews[value as AdditionalCoverageAvailability]
+  if (!isAdditionalCoverageAvailability(value)) {
+    return { label: 'Desconhecida', color: 'warning', known: false }
+  }
 
-  return view
-    ? { ...view, known: true }
-    : { label: 'Desconhecida', color: 'warning', known: false }
+  return {
+    ...additionalCoverageAvailabilityViews[value],
+    known: true,
+  }
 }
 
 // RN-044: o vínculo Inativo continua visível na curadoria, com a sua situação — só não sustenta a
@@ -145,12 +158,21 @@ const importedCoverageLinkStatusViews = {
   [importedCoverageLinkStatuses.inactive]: { label: 'Inativo', color: 'error' },
 } as const satisfies Record<ImportedCoverageLinkStatus, Omit<ImportedCoverageLinkStatusView, 'known'>>
 
+export function isImportedCoverageLinkStatus(
+  value: string | null | undefined,
+): value is ImportedCoverageLinkStatus {
+  return value === importedCoverageLinkStatuses.active || value === importedCoverageLinkStatuses.inactive
+}
+
 export function getImportedCoverageLinkStatusView(
   value: string | null | undefined,
 ): ImportedCoverageLinkStatusView {
-  const view = importedCoverageLinkStatusViews[value as ImportedCoverageLinkStatus]
+  if (!isImportedCoverageLinkStatus(value)) {
+    return { label: 'Desconhecida', color: 'warning', known: false }
+  }
 
-  return view
-    ? { ...view, known: true }
-    : { label: 'Desconhecida', color: 'warning', known: false }
+  return {
+    ...importedCoverageLinkStatusViews[value],
+    known: true,
+  }
 }
