@@ -40,6 +40,7 @@ import SiTabs from '~/components/ui/SiTabs.vue'
 import SiTab from '~/components/ui/SiTab.vue'
 import SiExpansionPanels from '~/components/ui/SiExpansionPanels.vue'
 import SiExpansionPanel from '~/components/ui/SiExpansionPanel.vue'
+import SiEmptyState from '~/components/ui/SiEmptyState.vue'
 
 // Vitrine viva em teste (ADR-013 §7): todo wrapper monta sem erro.
 const standalone: Array<[string, unknown, Record<string, unknown>]> = [
@@ -70,6 +71,7 @@ const standalone: Array<[string, unknown, Record<string, unknown>]> = [
   ['SiDocField', SiDocField, { label: 'doc' }],
   ['SiCurrencyField', SiCurrencyField, { label: 'valor' }],
   ['SiDateField', SiDateField, { label: 'data' }],
+  ['SiEmptyState', SiEmptyState, { icon: 'search', title: 'Nada encontrado' }],
 ]
 
 describe('smoke — todos os wrappers montam', () => {

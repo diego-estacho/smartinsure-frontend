@@ -385,6 +385,43 @@ const items = [
           <SiPageBack to="/dev/ui" parent-label="Vitrine" current="Detalhe do item" />
         </VCardText>
       </SiCard>
+
+      <!-- SiEmptyState — os cinco estados de listagem (ADR-022): neutro com CTA, danger com retry,
+           success sem ação. Extraído de cotacoes/index.vue (aquela página não migra neste PR). -->
+      <SiCard class="mb-6">
+        <VCardTitle>SiEmptyState</VCardTitle>
+        <VCardText>
+          <VRow>
+            <VCol cols="12" md="4">
+              <SiEmptyState
+                icon="search"
+                title="Nenhuma cotação encontrada"
+                text="Nada corresponde ao termo buscado. Revise ou remova os filtros aplicados."
+              >
+                <SiButton variant="outlined" color="secondary">Limpar filtros</SiButton>
+              </SiEmptyState>
+            </VCol>
+            <VCol cols="12" md="4">
+              <SiEmptyState
+                icon="alertTriangle"
+                title="Não foi possível carregar"
+                text="A consulta expirou. Isso costuma ser instabilidade momentânea do serviço."
+                tone="danger"
+              >
+                <SiButton :prepend-icon="'refresh'">Tentar novamente</SiButton>
+              </SiEmptyState>
+            </VCol>
+            <VCol cols="12" md="4">
+              <SiEmptyState
+                icon="circleCheck"
+                title="Tudo em dia"
+                text="Nenhuma pendência no momento."
+                tone="success"
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+      </SiCard>
     </VContainer>
   </VMain>
 </template>
