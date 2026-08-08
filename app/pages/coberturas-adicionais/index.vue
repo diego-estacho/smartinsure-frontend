@@ -130,17 +130,25 @@ const activeFilterChips = computed<FilterChip[]>(() => {
   return chips
 })
 
-// "Base vazia" de verdade — nada em nenhuma das duas abas e nenhum recorte aplicado. Só aí o card
-// de filtros some (handoff §2): filtrar não faz sentido quando não há nada em nenhum lado.
+// "Base vazia" de verdade — nada em nenhuma das duas abas e nenhum recorte aplicado. Só aí a aba
+// (e o resto do card) some (handoff §2): não há nada pra navegar nem pra filtrar em lado nenhum.
 const isTrulyEmpty = computed(() => coverages.value.length === 0 && pending.value.length === 0)
-const showFiltersCard = computed(() => listState.value === 'data' && !(isTrulyEmpty.value && !hasActiveFilters.value))
+const showTabsCard = computed(() => listState.value === 'data' && !(isTrulyEmpty.value && !hasActiveFilters.value))
 
 // Os 5 estados (handoff §"Os quatro estados") são do corpo da aba Catálogo — a aba Pendentes tem o
 // próprio vazio de SUCESSO embutido no `PendingTable` (Task 12), não reproduzido aqui.
 const isCatalogEmptyFirstUse = computed(() =>
   listState.value === 'data' && coverages.value.length === 0 && !hasActiveFilters.value)
+// Vale sempre que o recorte filtrado ficar vazio com um filtro ativo — independente de o catálogo
+// CRU estar vazio ou não: com o catálogo vazio, a fila de pendências cheia e um filtro aplicado, o
+// primeiro uso não vale (`hasActiveFilters` é true) e este é o único dos dois vazios que serve.
 const isCatalogEmptyFiltered = computed(() =>
-  listState.value === 'data' && coverages.value.length > 0 && filteredCoverages.value.length === 0)
+  listState.value === 'data' && hasActiveFilters.value && filteredCoverages.value.length === 0)
+
+// A spec é explícita: a linha de busca/filtros avançados/chips some no primeiro uso do catálogo —
+// mas as ABAS continuam, senão o Administrador não alcança a aba Pendentes (justamente o que teria
+// conteúdo quando o catálogo está vazio). `showTabsCard` já cobre a base vazia de verdade.
+const showSearchRow = computed(() => showTabsCard.value && !isCatalogEmptyFirstUse.value)
 
 // Dois `paginate()` tipados (um por aba) em vez de um resultado genérico compartilhado: `T` da
 // função pura já vem específico de cada lista, e o template usa cada `.items` no componente certo
@@ -485,9 +493,9 @@ async function confirmIgnore() {
       @click:close="error = null"
     />
 
-    <!-- Card de filtros: some no estado de primeiro uso (base vazia, handoff §2) -->
+    <!-- Card de abas: some só na base vazia de verdade (handoff §2) -->
     <SiCard
-      v-if="showFiltersCard"
+      v-if="showTabsCard"
       variant="flat"
       class="si-additional-coverages__filters"
     >
@@ -507,57 +515,61 @@ async function confirmIgnore() {
         />
       </SiTabs>
 
-      <div class="si-additional-coverages__search-row">
-        <div class="si-additional-coverages__search">
-          <SiTextField
-            v-model="search"
-            placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"
-            :prepend-inner-icon="'search'"
-            clearable
-            hide-details
-            class="si-field--search"
-          />
-        </div>
-        <SiButton
-          variant="outlined"
-          color="secondary"
-          :prepend-icon="'sliders'"
-          class="si-additional-coverages__filters-btn"
-          @click="drawerOpen = true"
-        >
-          Filtros avançados
-          <SiChip
-            v-if="activeFilterCount"
-            size="x-small"
-            color="success"
-            class="ml-2"
+      <!-- Busca/filtros avançados/chips: somem no primeiro uso do catálogo, mas as abas acima
+           continuam (handoff §2) — sem elas não dá pra alcançar a aba Pendentes. -->
+      <template v-if="showSearchRow">
+        <div class="si-additional-coverages__search-row">
+          <div class="si-additional-coverages__search">
+            <SiTextField
+              v-model="search"
+              placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"
+              :prepend-inner-icon="'search'"
+              clearable
+              hide-details
+              class="si-field--search"
+            />
+          </div>
+          <SiButton
+            variant="outlined"
+            color="secondary"
+            :prepend-icon="'sliders'"
+            class="si-additional-coverages__filters-btn"
+            @click="drawerOpen = true"
           >
-            {{ activeFilterCount }}
-          </SiChip>
-        </SiButton>
-      </div>
+            Filtros avançados
+            <SiChip
+              v-if="activeFilterCount"
+              size="x-small"
+              color="success"
+              class="ml-2"
+            >
+              {{ activeFilterCount }}
+            </SiChip>
+          </SiButton>
+        </div>
 
-      <div
-        v-if="activeFilterChips.length"
-        class="si-additional-coverages__chips"
-      >
-        <SiChip
-          v-for="chip in activeFilterChips"
-          :key="chip.key"
-          size="small"
-          closable
-          @click:close="removeFilterChip(chip.key)"
+        <div
+          v-if="activeFilterChips.length"
+          class="si-additional-coverages__chips"
         >
-          {{ chip.label }}
-        </SiChip>
-        <SiButton
-          variant="text"
-          size="small"
-          @click="clearAllFilters"
-        >
-          Limpar filtros
-        </SiButton>
-      </div>
+          <SiChip
+            v-for="chip in activeFilterChips"
+            :key="chip.key"
+            size="small"
+            closable
+            @click:close="removeFilterChip(chip.key)"
+          >
+            {{ chip.label }}
+          </SiChip>
+          <SiButton
+            variant="text"
+            size="small"
+            @click="clearAllFilters"
+          >
+            Limpar filtros
+          </SiButton>
+        </div>
+      </template>
     </SiCard>
 
     <!-- Corpo: os 5 estados (Catálogo) + Pendentes (vazio de sucesso próprio do PendingTable) -->

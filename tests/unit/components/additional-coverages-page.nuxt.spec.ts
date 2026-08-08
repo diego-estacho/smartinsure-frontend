@@ -215,6 +215,63 @@ describe('RN-108 — os cinco estados do corpo (aba Catálogo)', () => {
   })
 })
 
+describe('IMPORTANT — catálogo vazio com filtro ativo cai no vazio-por-filtro (não na tabela vazia)', () => {
+  it('catálogo vazio, pendências cheias e um filtro aplicado: mostra o vazio-por-filtro com "Limpar filtros"', async () => {
+    mockSession()
+    mockMap({ coverages: [], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    // Primeiro uso genuíno: sem filtro, o CTA de primeiro uso aparece.
+    expect(wrapper.find('[data-test="state-empty-first-use"]').exists()).toBe(true)
+
+    // A linha de busca some no primeiro uso (item 3) — aplica o filtro direto no drawer, mesmo
+    // recurso usado pelos demais testes desta suíte para não depender do teleport/animação dele.
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-inexistente',
+      modalityName: null,
+      availability: null,
+      linkStatus: null,
+    })
+    await flushAll()
+
+    // Com o filtro aplicado, nem primeiro-uso nem a tabela vazia — o vazio-por-filtro, com o botão
+    // de limpar (a tabela crua NUNCA aparece sem esse botão, ver v-else do template).
+    expect(wrapper.find('[data-test="state-empty-first-use"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').find(b => b.text().includes('Limpar filtros'))).toBeDefined()
+  })
+})
+
+describe('IMPORTANT — o card de filtros some no primeiro uso, mas as abas continuam', () => {
+  it('catálogo vazio com 1 pendência: esconde busca/filtros avançados, mantém as abas navegáveis', async () => {
+    mockSession()
+    mockMap({ coverages: [], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-first-use"]').exists()).toBe(true)
+
+    // Busca e "Filtros avançados" somem...
+    expect(wrapper.find('input[placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').find(b => b.text().includes('Filtros avançados'))).toBeUndefined()
+
+    // ...mas as abas continuam, e a aba Pendentes leva ao conteúdo que só ela tem.
+    const tabs = wrapper.findAllComponents({ name: 'VTab' })
+    expect(tabs.some(t => t.text().includes('Catálogo'))).toBe(true)
+    const pendingTab = tabs.find(t => t.text().includes('Pendentes'))
+    expect(pendingTab).toBeDefined()
+
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Multa contratual')
+  })
+})
+
 describe('Trocar de aba, buscar ou aplicar filtro volta a página para 1', () => {
   const manyCoverages = Array.from({ length: 12 }, (_, i) => makeCoverage(i + 1))
   const manyPending = Array.from({ length: 12 }, (_, i) => ({
