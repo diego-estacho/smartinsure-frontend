@@ -104,6 +104,26 @@ const fianca: CanonicalCoverageItem = {
   ],
 }
 
+// RN-108 (casos limite): canônica INATIVADA (availability='Inactivated') já não é oferecida na
+// cotação, mesmo tendo um vínculo Ativo — a Inativação vence a ausência de vínculo.
+const inactivatedCoverage: CanonicalCoverageItem = {
+  id: 'c-inactivated',
+  name: 'Cobertura inativada',
+  status: 'Inactive',
+  availability: 'Inactivated',
+  linked: [
+    {
+      importedCoverageId: 'imp-inactivated-axa',
+      insurerId: 'ins-axa',
+      insurerName: 'AXA Seguros S.A.',
+      insurerTradeName: 'AXA',
+      modalityName: 'Fiança locatícia',
+      coverageName: 'Fiança Judicial',
+      status: 'Active',
+    },
+  ],
+}
+
 const pendingItem: PendingCoverageItem = {
   id: 'p-1',
   importedModalityId: 'im-1',
@@ -411,6 +431,24 @@ describe('RN-046 — Desvincular: isLastActiveLink calculado sobre o mapa NÃO f
     // lógica de `isLastActiveLinkOf` quebrada.
     expect(document.body.querySelector('.si-coverage-unlink-dialog__hint')?.textContent)
       .toContain('deixa de ser oferecida')
+  })
+
+  it('IMPORTANT: canônica já INATIVADA — desvincular a última Importada Ativa NÃO avisa (RN-108, a Inativação já venceu)', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap({ coverages: [inactivatedCoverage], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const unlinkButton = wrapper.find('[data-test="unlink"]')
+    await unlinkButton.trigger('click')
+    await flushAll()
+
+    // A canônica já não é oferecida (Inativada) — desvincular a última Importada Ativa não muda
+    // nada; o dialog não pode afirmar uma consequência que já aconteceu antes.
+    expect(document.body.querySelector('.si-coverage-unlink-dialog__hint')?.textContent)
+      .not.toContain('deixa de ser oferecida')
   })
 
   it('dois vínculos ativos, mas o FILTRO só mostra um: NÃO avisa — a conta é sobre o mapa inteiro', async () => {

@@ -28,6 +28,7 @@ import {
   type CurationCriteria,
 } from '~/composables/useAdditionalCoverageCuration'
 import {
+  additionalCoverageAvailabilities,
   getAdditionalCoverageAvailabilityView,
   getAdditionalCoverageStatusAction,
   getImportedCoverageLinkStatusView,
@@ -167,7 +168,14 @@ const rangeLabel = computed(() => {
 // visível — bloquear no topo do setup faria o Suspense da página engolir esse estado inteiro
 // (o componente só renderizaria depois que os dados já tivessem chegado). Trade-off aceito: sem
 // prefetch de SSR (a primeira pintura no servidor sai com o skeleton, não com os dados reais).
-void refresh()
+//
+// `import.meta.client` é INDISPENSÁVEL aqui, não só estético: `setup()` roda no SSR também, e lá
+// o `$api` funciona — sem a guarda, todo render dispara um round-trip BFF→backend descartado (a
+// resposta chega depois que o HTML já foi enviado) e, pior, o `onResponseError` do `$api` chamaria
+// `navigateTo('/login')` em 401 FORA do ciclo de render do servidor. Correção mínima agora — trocar
+// para `useAsyncData` resolveria isso E a transferência do payload servidor→cliente, mas mexe na
+// superfície de mock dos testes; registrado como dívida (ver relatório da Task 13).
+if (import.meta.client) void refresh()
 
 async function refresh() {
   loading.value = true
@@ -354,6 +362,12 @@ function isLastActiveLinkOf(link: LinkedCoverageItem): boolean {
 
   const owner = findOwningCoverage(link)
   if (!owner) return false
+
+  // RN-108 (casos limite): a Inativação vence a ausência de vínculo — uma canônica já Inativada
+  // (`availability !== 'Offered'`) já não é oferecida na cotação, então desvincular a última
+  // Importada Ativa dela não muda nada. O aviso só faz sentido quando a cobertura está DE FATO
+  // sendo oferecida agora — senão o dialog afirmaria uma consequência que já aconteceu antes.
+  if (owner.availability !== additionalCoverageAvailabilities.offered) return false
 
   return owner.linked.filter(candidate => candidate.status === importedCoverageLinkStatuses.active).length === 1
 }
