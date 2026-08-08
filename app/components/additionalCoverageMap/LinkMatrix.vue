@@ -193,11 +193,13 @@ const groups = computed<LinkGroup[]>(() => {
                 variant="tonal"
                 color="secondary"
                 class="si-link-matrix__origin"
+                :title="link.coverageName"
               >
                 {{ link.coverageName }}
               </SiChip>
               <SiChip
                 size="small"
+                class="si-link-matrix__status"
                 :color="getImportedCoverageLinkStatusView(link.status).color"
               >
                 {{ getImportedCoverageLinkStatusView(link.status).label }}
@@ -333,7 +335,10 @@ const groups = computed<LinkGroup[]>(() => {
 .si-link-matrix__head,
 .si-link-matrix__row {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 190px 92px 112px;
+  /* O nome de origem é a informação que resolve dúvida de mapeamento — os 190px do desenho foram
+   * medidos com "Multas e penalidades" e cortam nomes reais como "Adicional de multas e
+   * penalidades". Vira piso, não teto: a coluna cresce com o espaço livre do painel. */
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(190px, 1.2fr) 92px 112px;
   align-items: center;
   gap: var(--si-space-4);
   padding-inline: var(--si-space-5);
@@ -383,6 +388,21 @@ const groups = computed<LinkGroup[]>(() => {
 .si-link-matrix__origin {
   justify-self: start;
   max-inline-size: 100%;
+}
+
+/* Guarda para o nome que ainda assim não couber: reticências em vez de corte no meio da palavra
+ * (o valor inteiro fica no `title`). O `:deep` alcança o conteúdo interno do SiChip. */
+.si-link-matrix__origin :deep(.v-chip__content) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sem isto o chip é um item de grid com `justify-self: stretch` e ocupa os 92px inteiros da coluna,
+ * com o rótulo desalinhado dentro de uma pílula larga demais. */
+.si-link-matrix__status {
+  justify-self: start;
 }
 
 .si-link-matrix__unlink {

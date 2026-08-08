@@ -163,4 +163,22 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
 
     expect(wrapper.emitted('unlink')?.[0]?.[0]).toMatchObject({ importedCoverageId: 'a' })
   })
+
+  it('a pílula de situação não estica na coluna e o nome de origem carrega o valor inteiro', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(LinkMatrix, {
+      props: { links, totalLinks: 2, filtered: false },
+    })
+
+    // happy-dom não faz layout, então as duas garantias são travadas por CLASSE/atributo — medidas
+    // em navegador real na correção: pílula 50px (era esticada aos 92px da coluna) e nome de origem
+    // sem corte. Sem `.si-link-matrix__status` o chip volta a ser um item de grid com
+    // `justify-self: stretch`, com o rótulo desalinhado dentro de uma pílula larga demais.
+    expect(wrapper.find('.si-link-matrix__status').exists()).toBe(true)
+
+    // O `title` é a rede de segurança do nome que não couber: o valor inteiro fica sempre acessível,
+    // e o corte (quando houver) é por reticências, nunca no meio da palavra.
+    const origem = wrapper.find('.si-link-matrix__origin')
+    expect(origem.attributes('title')).toBe('Multas e penalidades')
+  })
 })
