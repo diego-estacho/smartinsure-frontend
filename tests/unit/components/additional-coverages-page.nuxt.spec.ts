@@ -707,3 +707,154 @@ describe('RN-042/RN-045 — Atualizar dispara a importação e recarrega', () =>
     expect(wrapper.text()).toContain('tempo de resposta excedido')
   })
 })
+
+describe('IMPORTANT 1 (code review final) — aba Pendentes: vazio de sucesso × vazio por filtro', () => {
+  it('filtra por uma Seguradora sem pendências: mostra o vazio POR FILTRO, não "Nada pendente de mapeamento"', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Multa contratual')
+
+    // Filtra por uma Seguradora que não tem NENHUMA pendência (a única pendência é da AXA) — a
+    // fila real (pending.value) continua com 1 item, só o RECORTE da tela é que fica vazio.
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      modalityName: null,
+      availability: null,
+      linkStatus: null,
+    })
+    await flushAll()
+
+    // A mentira que o Important 1 corrige: sem a correção, isto mostraria o vazio de SUCESSO
+    // ("Nada pendente de mapeamento") mesmo com a fila cheia atrás do filtro.
+    expect(wrapper.text()).not.toContain('Nada pendente de mapeamento')
+    expect(wrapper.text()).toContain('Nenhuma pendência encontrada')
+
+    const clearButton = wrapper.findAll('button').find(b => b.text().includes('Limpar filtros'))
+    expect(clearButton).toBeDefined()
+    await clearButton!.trigger('click')
+    await flushAll()
+
+    // Limpar o filtro (pelo botão do próprio vazio-por-filtro) devolve a pendência real.
+    expect(wrapper.text()).toContain('Multa contratual')
+  })
+
+  it('sem filtro algum e fila vazia, continua mostrando o vazio de SUCESSO', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Nada pendente de mapeamento')
+  })
+
+  it('MINOR (m2): um filtro de availability/linkStatus sozinho (que filterPending ignora) NÃO conta como filtro ativo pra aba Pendentes', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: null,
+      modalityName: null,
+      availability: 'Offered',
+      linkStatus: null,
+    })
+    await flushAll()
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    // `filterPending` ignora availability — a pendência continua aparecendo, e o vazio (se a
+    // fila estivesse vazia) teria que ser o de sucesso, não o de filtro.
+    expect(wrapper.text()).toContain('Multa contratual')
+    expect(wrapper.text()).not.toContain('Nenhuma pendência encontrada')
+  })
+})
+
+describe('IMPORTANT 4 (code review final) — o rodapé da fila conta o TOTAL filtrado, não a página', () => {
+  it('25 pendências, página com 10: o rodapé cita 25, não 10', async () => {
+    mockSession()
+    const manyPending = Array.from({ length: 25 }, (_, i) => ({
+      ...pendingItem,
+      id: `p-${i + 1}`,
+      coverageName: `Pendente ${i + 1}`,
+    }))
+    mockMap({ coverages: [], pending: manyPending })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Exibindo 1–10 de 25')
+    // A mentira que o Important 4 corrige: sem a correção, o rodapé de cima citaria a fatia
+    // paginada ("10 coberturas..."), não a fila inteira.
+    expect(wrapper.text()).toContain('25 coberturas importadas pendentes')
+    expect(wrapper.text()).not.toContain('10 coberturas importadas pendentes')
+  })
+})
+
+describe('MINOR (m3, code review final) — Exportar não gera CSV de pendências', () => {
+  it('desabilita "Exportar" na aba Pendentes, com rótulo honesto', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const exportButtonCatalog = wrapper.findAll('button').find(b => b.text().includes('Exportar'))
+    expect(exportButtonCatalog!.attributes('disabled')).toBeUndefined()
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    const exportButtonPending = wrapper.findAll('button').find(b => b.text().includes('Exportar'))
+    expect(exportButtonPending!.attributes('disabled')).toBeDefined()
+    expect(exportButtonPending!.attributes('title')).toBeTruthy()
+  })
+})
+
+describe('MINOR (m2, code review final) — `filtered` do CatalogTable/LinkMatrix exclui o filtro de disponibilidade', () => {
+  it('filtrar só por disponibilidade não vira "de N no total" — não é um recorte de VÍNCULO', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    // `multas` tem 2 vínculos, ambos Ativos — sem filtro, o subtítulo é "nenhum inativo".
+    expect(wrapper.text()).toContain('nenhum inativo')
+
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: null,
+      modalityName: null,
+      availability: 'Offered',
+      linkStatus: null,
+    })
+    await flushAll()
+
+    // A mentira que o m2 corrige: sem a correção, um filtro que não esconde vínculo nenhum já
+    // faria o painel afirmar "de 2 no total" — como se o filtro tivesse recortado vínculos.
+    expect(wrapper.text()).toContain('nenhum inativo')
+    expect(wrapper.text()).not.toContain('no total')
+  })
+})

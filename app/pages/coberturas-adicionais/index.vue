@@ -104,6 +104,31 @@ const hasActiveFilters = computed(() =>
   || Boolean(filters.value.availability)
   || Boolean(filters.value.linkStatus))
 
+// Recortes que atuam no nível do VÍNCULO (Seguradora, Modalidade importada, situação do
+// vínculo — e a busca, que também estreita vínculos): a ÚNICA leitura de "há filtro" que o
+// LinkMatrix/LinksSummary podem receber (prop `filtered`, m2 code review final). `availability`
+// fica de fora de propósito — ele filtra no nível da COBERTURA (RN-108), nunca esconde um
+// vínculo, então não pode acionar "N de M vínculos"/"de N no total" (afirmaria um recorte que
+// não existe daquele lado). `hasActiveFilters` (acima) continua servindo pra decidir o vazio
+// do CATÁLOGO (isCatalogEmptyFiltered) e a linha de busca/chips — esses SIM precisam saber de
+// `availability`.
+const hasActiveLinkFilters = computed(() =>
+  Boolean(search.value)
+  || Boolean(filters.value.insurerId)
+  || Boolean(filters.value.modalityName)
+  || Boolean(filters.value.linkStatus))
+
+// Recortes que `filterPending` de fato aplica (Seguradora, Modalidade, busca) — `availability`/
+// `linkStatus` não existem pro lado de uma pendência (RN-043, o drawer já os esconde em
+// `mode="pending"`). Alimenta a distinção vazio-de-sucesso × vazio-por-filtro do PendingTable
+// (Important 1, code review final): sem isso, filtrar por uma Seguradora sem pendências mostraria
+// "Nada pendente de mapeamento" — uma afirmação falsa quando a fila real está cheia por trás do
+// filtro.
+const hasActivePendingFilters = computed(() =>
+  Boolean(search.value)
+  || Boolean(filters.value.insurerId)
+  || Boolean(filters.value.modalityName))
+
 // Na aba Pendentes, `filterPending` IGNORA availability/linkStatus (não fazem sentido pra uma
 // Importada ainda sem vínculo) — o drawer já esconde os dois campos nesse modo (`mode="pending"`,
 // FiltersDrawer). Chip e contagem precisam contar a MESMA coisa: um filtro que o drawer não deixa
@@ -498,6 +523,8 @@ async function confirmIgnore() {
           variant="outlined"
           color="secondary"
           prepend-icon="download"
+          :disabled="tab === 'pending'"
+          :title="tab === 'pending' ? 'O CSV é só do catálogo de vínculos — mude para a aba Catálogo para exportar.' : undefined"
           @click="exportCsv"
         >
           Exportar
@@ -674,7 +701,7 @@ async function confirmIgnore() {
           <AdditionalCoverageMapCatalogTable
             :coverages="catalogPageResult.items"
             :total-links-by-coverage="totalLinksByCoverage"
-            :filtered="hasActiveFilters"
+            :filtered="hasActiveLinkFilters"
             :loading="loading"
             :busy="saving"
             data-test="state-data"
@@ -701,11 +728,14 @@ async function confirmIgnore() {
       <template v-else>
         <AdditionalCoverageMapPendingTable
           :items="pendingPageResult.items"
+          :total="pendingPageResult.total"
+          :filtered="hasActivePendingFilters"
           :loading="loading"
           :busy="saving"
           data-test="state-data"
           @link="openLinkDialog"
           @ignore="openIgnoreDialog"
+          @clear-filters="clearAllFilters"
         />
 
         <div
@@ -831,6 +861,21 @@ async function confirmIgnore() {
 
 .si-additional-coverages__tabs {
   padding: 0 var(--si-space-5);
+}
+
+/* m6 (code review final): a 390px, "Pendentes de mapeamento" + o badge de contagem some da faixa
+ * de abas ANTES de o Administrador arrastar pra ver — as abas SÃO roláveis (VSlideGroup do
+ * Vuetify, ADR-013), mas o respiro lateral de --si-space-5 (20px) de cada lado tirava do rótulo +
+ * badge os ~16px que faltavam pra caber os dois. Só em telas bem estreitas: em telas maiores as
+ * duas abas já cabem de sobra, sem precisar de scroll. */
+@media (max-width: 600px) {
+  .si-additional-coverages__tabs {
+    padding-inline: var(--si-space-3);
+  }
+
+  .si-additional-coverages__tabs :deep(.si-tab__count) {
+    margin-inline-start: var(--si-space-1);
+  }
 }
 
 .si-additional-coverages__search-row {
