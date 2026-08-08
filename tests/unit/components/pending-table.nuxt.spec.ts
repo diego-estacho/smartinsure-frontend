@@ -170,3 +170,83 @@ describe('RN-043 — fila de pendências de mapeamento', () => {
     expect(wrapper.findAll('[data-test="pending-ignore"]')[0]!.attributes('disabled')).toBeDefined()
   })
 })
+
+describe('IMPORTANT 1 (code review final) — vazio de sucesso × vazio por filtro', () => {
+  it('desktop: com filtered=true e fila vazia, mostra o vazio POR FILTRO, não o de sucesso', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items: [], filtered: true },
+    })
+
+    expect(wrapper.find('[data-test="pending-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="pending-empty-success"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Nada pendente de mapeamento')
+    expect(wrapper.text()).toContain('Nenhuma pendência encontrada')
+    expect(wrapper.find('button').exists()).toBe(true)
+  })
+
+  it('mobile: com filtered=true e fila vazia, mostra o vazio POR FILTRO, não o de sucesso', async () => {
+    forceMobileViewport()
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items: [], filtered: true },
+    })
+
+    expect(wrapper.find('[data-test="pending-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="pending-empty-success"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Nada pendente de mapeamento')
+  })
+
+  it('sem filtro (filtered=false, padrão) e fila vazia, continua mostrando o vazio de SUCESSO', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items: [] },
+    })
+
+    expect(wrapper.find('[data-test="pending-empty-success"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="pending-empty-filtered"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Nada pendente de mapeamento')
+  })
+
+  it('"Limpar filtros" do vazio por filtro emite clearFilters', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items: [], filtered: true },
+    })
+
+    await wrapper.find('[data-test="pending-empty-filtered"] button').trigger('click')
+
+    expect(wrapper.emitted('clearFilters')).toHaveLength(1)
+  })
+})
+
+describe('IMPORTANT 4 (code review final) — o rodapé conta a FILA (filtrada), não a página', () => {
+  it('com 25 pendências na fila e só 10 na página atual, o rodapé cita 25, não 10', async () => {
+    forceDesktopViewport()
+    const page = Array.from({ length: 10 }, (_, i) => ({
+      id: `p-${i}`,
+      importedModalityId: `m-${i}`,
+      insurerId: `i-${i}`,
+      insurerName: `Seguradora ${i}`,
+      insurerTradeName: `SEG${i}`,
+      modalityName: 'Modalidade X',
+      coverageName: `Origem ${i}`,
+      importedAt: '2026-01-01T00:00:00Z',
+    }))
+
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items: page, total: 25 },
+    })
+
+    expect(wrapper.text()).toContain('25 coberturas importadas pendentes')
+    expect(wrapper.text()).not.toContain('10 coberturas importadas pendentes')
+  })
+
+  it('sem `total` explícito, cai para `items.length` (compat)', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items },
+    })
+
+    expect(wrapper.text()).toContain('2 coberturas importadas pendentes')
+  })
+})

@@ -8,34 +8,56 @@
  * problema a resolver, handoff §6). Apresentacional (ADR-018): emite `link`/`ignore`; a decisão
  * (abrir o seletor de cobertura canônica) e a chamada ao backend ficam na página/composable.
  *
- * `restore` continua no contrato de eventos por paridade com o composable
- * (`restoreImportedCoverage`), mas esta tabela NÃO tem gatilho para ele: `PendingCoverageItem`
- * (o contrato gerado) não carrega nenhum campo de "ignorado" — um item aqui é sempre uma
- * pendência genuína (nunca ignorada, RN-043), então não existe estado que justifique oferecer
- * "Reativar" nesta lista. O componente antigo (`PendingQueue.vue`) desenhava "Reativar" em toda
- * linha incondicionalmente; a especificação de origem (handoff-coberturas-adicionais §6) só
- * lista Vincular/Ignorar para a aba Pendentes. Divergência sinalizada no relatório da Task 12 —
- * ver `sdd/task-12-report.md`.
+ * A tabela não desenha "Reativar": `PendingCoverageItem` (o contrato gerado) não carrega nenhum
+ * campo de "ignorado" — um item aqui é sempre uma pendência genuína (nunca ignorada, RN-043),
+ * então não existe estado que justifique o botão nesta lista. O componente antigo
+ * (`PendingQueue.vue`) desenhava "Reativar" em toda linha incondicionalmente; a especificação de
+ * origem (handoff-coberturas-adicionais §6) só lista Vincular/Ignorar para a aba Pendentes.
+ * Divergência sinalizada no relatório da Task 12 — ver `sdd/task-12-report.md`. O evento
+ * `restore` correspondente (`restoreImportedCoverage`) continua no composable — plumbing de uma
+ * capacidade já registrada como follow-up — mas não faz parte do contrato deste componente.
  *
  * Mobile-first (ADR-017): desktop = tabela densa; mobile = cards com os dois botões lado a
  * lado, cada um ≥ 44px de alvo de toque (`.si-pending-cards__action`).
+ *
+ * Vazio de sucesso × vazio por filtro (Important 1, code review final): `items` já chega
+ * filtrado (Seguradora/Modalidade/busca, `filterPending`) — uma fila vazia por causa de um
+ * filtro não pode anunciar o vazio de SUCESSO ("Nada pendente de mapeamento"), porque a fila
+ * pode estar cheia por trás do filtro. O componente não sabe se há filtro ativo por conta
+ * própria — `filtered` chega por prop da página, mesmo espírito da prop `filtered` que o
+ * `LinkMatrix` já recebe (ver `AdditionalCoverageMapLinkMatrix`).
+ *
+ * `total` (Important 4): o rodapé conta a FILA (o recorte filtrado inteiro), não a fatia
+ * paginada em `items` — com `total` omitido, cai para `items.length` (compat de teste/uso
+ * avulso), mas a página SEMPRE passa o total real (`pendingPageResult.total`).
  */
 import type { PendingCoverageItem } from '~/composables/useAdditionalCoverageMap'
 import { toBrDateOnly } from '~/lib/dates'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   items: PendingCoverageItem[]
+  /** Total da fila filtrada (Important 4) — cai para `items.length` quando omitido. */
+  total?: number
+  /** Há recorte ativo (Seguradora/Modalidade/busca) que pode ter esvaziado a fila (Important 1). */
+  filtered?: boolean
   loading?: boolean
   busy?: boolean
-}>()
+}>(), {
+  total: undefined,
+  filtered: false,
+  loading: false,
+  busy: false,
+})
 
 const emit = defineEmits<{
   link: [item: PendingCoverageItem]
   ignore: [item: PendingCoverageItem]
-  restore: [item: PendingCoverageItem]
+  clearFilters: []
 }>()
 
 const { mobile } = useDisplay()
+
+const effectiveTotal = computed(() => props.total ?? props.items.length)
 
 const headers = [
   { title: 'Cobertura de origem', key: 'coverageName' },
@@ -103,10 +125,27 @@ function footerLabel(count: number): string {
 
       <template #no-data>
         <SiEmptyState
+          v-if="filtered"
+          icon="search"
+          title="Nenhuma pendência encontrada"
+          text="Nenhuma pendência atende aos filtros aplicados. Remova algum deles para ampliar o resultado."
+          data-test="pending-empty-filtered"
+        >
+          <SiButton
+            variant="outlined"
+            color="secondary"
+            @click="emit('clearFilters')"
+          >
+            Limpar filtros
+          </SiButton>
+        </SiEmptyState>
+        <SiEmptyState
+          v-else
           icon="check"
           title="Nada pendente de mapeamento"
           text="Toda Cobertura Adicional Importada Ativa já está vinculada a uma cobertura do catálogo ou foi ignorada."
           tone="success"
+          data-test="pending-empty-success"
         />
       </template>
     </SiDataTable>
@@ -122,11 +161,29 @@ function footerLabel(count: number): string {
       />
 
       <SiEmptyState
-        v-if="!items.length && !loading"
+        v-if="!items.length && !loading && filtered"
+        icon="search"
+        title="Nenhuma pendência encontrada"
+        text="Nenhuma pendência atende aos filtros aplicados. Remova algum deles para ampliar o resultado."
+        data-test="pending-empty-filtered"
+      >
+        <SiButton
+          variant="outlined"
+          color="secondary"
+          class="si-pending-cards__clear-filters"
+          @click="emit('clearFilters')"
+        >
+          Limpar filtros
+        </SiButton>
+      </SiEmptyState>
+
+      <SiEmptyState
+        v-else-if="!items.length && !loading"
         icon="check"
         title="Nada pendente de mapeamento"
         text="Toda Cobertura Adicional Importada Ativa já está vinculada a uma cobertura do catálogo ou foi ignorada."
         tone="success"
+        data-test="pending-empty-success"
       />
 
       <SiCard
@@ -186,10 +243,10 @@ function footerLabel(count: number): string {
     </div>
 
     <div
-      v-if="items.length"
+      v-if="effectiveTotal"
       class="si-pending-table__footer"
     >
-      <span>{{ footerLabel(items.length) }}</span>
+      <span>{{ footerLabel(effectiveTotal) }}</span>
       <span>Resolva cada item vinculando a uma cobertura do catálogo ou ignorando.</span>
     </div>
   </div>
@@ -271,6 +328,13 @@ function footerLabel(count: number): string {
  * botão some com `min-block-size: 44px` explícito na classe do caminho mobile. */
 .si-pending-cards__action {
   flex: 1 1 0;
+  min-block-size: 44px;
+}
+
+/* Vazio por filtro (Important 1): "Limpar filtros" só existe no caminho mobile deste bloco
+ * (o `v-else` de `mobile`), então o alvo de toque de 44px pode ser incondicional — mesmo
+ * padrão de `.si-pending-cards__action` acima. */
+.si-pending-cards__clear-filters {
   min-block-size: 44px;
 }
 </style>
