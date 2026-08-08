@@ -56,6 +56,7 @@ const Harness = defineComponent({
     filters: { type: Object as () => AdditionalCoverageFilters, required: true },
     insurerOptions: { type: Array, required: true },
     modalityOptions: { type: Array, required: true },
+    mode: { type: String as () => 'catalog' | 'pending', required: false, default: undefined },
   },
   setup(props) {
     return () => h(VLayout, () => h(FiltersDrawer, { ...props }))
@@ -196,5 +197,34 @@ describe('RN-043 — drawer de filtros avançados da curadoria de Coberturas Adi
 
     expect(wrapper.find('.si-coverage-filters__clear--mobile').exists()).toBe(false)
     expect(wrapper.find('.si-coverage-filters__apply--mobile').exists()).toBe(false)
+  })
+
+  it('mode="pending" (RN-043): esconde Situação da cobertura e Situação do vínculo — não se aplicam a uma pendência', async () => {
+    const { wrapper } = await mountDrawer({
+      modelValue: true,
+      filters: emptyFilters,
+      insurerOptions,
+      modalityOptions,
+      mode: 'pending',
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('Seguradora')
+    expect(text).toContain('Modalidade importada')
+    expect(text).not.toContain('Situação da cobertura')
+    expect(text).not.toContain('Situação do vínculo')
+  })
+
+  it('mode="catalog" (padrão): mostra os quatro recortes', async () => {
+    const { wrapper } = await mountDrawer({
+      modelValue: true,
+      filters: emptyFilters,
+      insurerOptions,
+      modalityOptions,
+    })
+
+    const text = wrapper.text()
+    expect(text).toContain('Situação da cobertura')
+    expect(text).toContain('Situação do vínculo')
   })
 })

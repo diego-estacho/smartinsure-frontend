@@ -14,6 +14,11 @@
  * `AdditionalCoverageFilters` é um recorte de `CurationCriteria` (já existente em
  * `useAdditionalCoverageCuration.ts`, consumido pela página) sem o campo `search` — a busca
  * textual vive fora do drawer. Reexportado daqui para não duplicar o formato.
+ *
+ * `mode` (RN-043): na aba Pendentes uma pendência não tem vínculo nem disponibilidade — os
+ * recortes "Situação da cobertura" e "Situação do vínculo" não filtram nada lá (`filterPending`
+ * os ignora, ver `useAdditionalCoverageCuration.ts`). Com `mode="pending"` os dois somem do
+ * drawer, para o Administrador não aplicar um filtro que não tem efeito algum na aba atual.
  */
 import type { CurationCriteria } from '~/composables/useAdditionalCoverageCuration'
 import {
@@ -25,12 +30,15 @@ import {
 
 export type AdditionalCoverageFilters = Omit<CurationCriteria, 'search'>
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: boolean
   filters: AdditionalCoverageFilters
   insurerOptions: { title: string, value: string }[]
   modalityOptions: { title: string, value: string }[]
-}>()
+  mode?: 'catalog' | 'pending'
+}>(), {
+  mode: 'catalog',
+})
 
 const emit = defineEmits<{
   'update:modelValue': [open: boolean]
@@ -136,23 +144,25 @@ function clear() {
         />
       </div>
 
-      <div class="si-coverage-filters__group">
-        <span class="si-coverage-filters__group-label">Situação da cobertura</span>
-        <SiSelect
-          v-model="draft.availability"
-          :items="[{ title: 'Todas as situações', value: null }, ...availabilityOptions]"
-          density="compact"
-        />
-      </div>
+      <template v-if="mode === 'catalog'">
+        <div class="si-coverage-filters__group">
+          <span class="si-coverage-filters__group-label">Situação da cobertura</span>
+          <SiSelect
+            v-model="draft.availability"
+            :items="[{ title: 'Todas as situações', value: null }, ...availabilityOptions]"
+            density="compact"
+          />
+        </div>
 
-      <div class="si-coverage-filters__group">
-        <span class="si-coverage-filters__group-label">Situação do vínculo</span>
-        <SiSelect
-          v-model="draft.linkStatus"
-          :items="[{ title: 'Todas as situações', value: null }, ...linkStatusOptions]"
-          density="compact"
-        />
-      </div>
+        <div class="si-coverage-filters__group">
+          <span class="si-coverage-filters__group-label">Situação do vínculo</span>
+          <SiSelect
+            v-model="draft.linkStatus"
+            :items="[{ title: 'Todas as situações', value: null }, ...linkStatusOptions]"
+            density="compact"
+          />
+        </div>
+      </template>
 
       <p class="si-coverage-filters__note">
         Para achar por nome da cobertura ou nome de origem, use o campo de busca da listagem — ele procura pelos dois.

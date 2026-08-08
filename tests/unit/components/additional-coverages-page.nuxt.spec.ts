@@ -1,0 +1,478 @@
+// @vitest-environment nuxt
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { VLayout } from 'vuetify/components'
+import { flushPromises } from '@vue/test-utils'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import Page from '~/pages/coberturas-adicionais/index.vue'
+import FiltersDrawer from '~/components/additionalCoverageMap/FiltersDrawer.vue'
+import SiPagination from '~/components/ui/SiPagination.vue'
+import type { AdditionalCoverageMapResponse, CanonicalCoverageItem, PendingCoverageItem } from '~/composables/useAdditionalCoverageMap'
+
+// `VNavigationDrawer` (base do `SiNavigationDrawer`, usado pelo `FiltersDrawer`) exige um
+// `VLayout` ancestral (injeção `vuetify:layout`) — sem ele o Vuetify lança "Could not find
+// injected layout" mesmo com o drawer fechado. Mesmo padrão de
+// `additional-coverage-filters-drawer.nuxt.spec.ts` (a página real ganha isso do `shell.vue`,
+// que não entra em jogo ao montar a página diretamente, fora do layout).
+const PageHarness = defineComponent({
+  setup() {
+    return () => h(VLayout, () => h(Page))
+  },
+})
+
+/**
+ * `useDisplay()` do Vuetify (CatalogTable/PendingTable) deriva `mobile` de `window.innerWidth`
+ * contra o breakpoint padrão (lg = 1280) — o ambiente de teste nasce com 1024, já mobile por
+ * padrão (mesmo motivo documentado em `link-matrix.nuxt.spec.ts`). Força desktop para ter o
+ * markup de tabela (linha expansível por clique) em vez de cards.
+ */
+function forceDesktopViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+  window.dispatchEvent(new Event('resize'))
+}
+
+function mockSession() {
+  registerEndpoint('/api/auth/session', { method: 'GET', handler: () => ({ authenticated: true }) })
+}
+
+function mockMap(response: AdditionalCoverageMapResponse) {
+  registerEndpoint('/api/additional-coverage-map', { method: 'GET', handler: () => response })
+}
+
+// A resposta mockada de `registerEndpoint` atravessa várias voltas de promise (h3 → node-mock-http
+// → ofetch) — um único `flushPromises()` (um `setTimeout(0)`) nem sempre drena a cadeia inteira.
+// Várias voltas em sequência resolvem sem depender de timing exato.
+async function flushAll(times = 6) {
+  for (let i = 0; i < times; i++) {
+    await flushPromises()
+  }
+}
+
+function makeCoverage(i: number, overrides: Partial<CanonicalCoverageItem> = {}): CanonicalCoverageItem {
+  return {
+    id: `c-${i}`,
+    name: `Cobertura ${String(i).padStart(2, '0')}`,
+    status: 'Active',
+    availability: 'NoActiveLink',
+    linked: [],
+    ...overrides,
+  }
+}
+
+const multas: CanonicalCoverageItem = {
+  id: 'c-multas',
+  name: 'Multas',
+  status: 'Active',
+  availability: 'Offered',
+  linked: [
+    {
+      importedCoverageId: 'imp-axa',
+      insurerId: 'ins-axa',
+      insurerName: 'AXA Seguros S.A.',
+      insurerTradeName: 'AXA',
+      modalityName: 'Executante construtor',
+      coverageName: 'Multa Contratual',
+      status: 'Active',
+    },
+    {
+      importedCoverageId: 'imp-sombrero',
+      insurerId: 'ins-sombrero',
+      insurerName: 'Sombrero Seguros S/A',
+      insurerTradeName: 'Sombrero',
+      modalityName: 'Executante construtor',
+      coverageName: 'Multa',
+      status: 'Active',
+    },
+  ],
+}
+
+const fianca: CanonicalCoverageItem = {
+  id: 'c-fianca',
+  name: 'Fiança',
+  status: 'Active',
+  availability: 'Offered',
+  linked: [
+    {
+      importedCoverageId: 'imp-fianca-axa',
+      insurerId: 'ins-axa',
+      insurerName: 'AXA Seguros S.A.',
+      insurerTradeName: 'AXA',
+      modalityName: 'Fiança locatícia',
+      coverageName: 'Fiança Judicial',
+      status: 'Active',
+    },
+  ],
+}
+
+const pendingItem: PendingCoverageItem = {
+  id: 'p-1',
+  importedModalityId: 'im-1',
+  insurerId: 'ins-axa',
+  insurerName: 'AXA Seguros S.A.',
+  insurerTradeName: 'AXA',
+  modalityName: 'Fiança locatícia',
+  coverageName: 'Multa contratual',
+  importedAt: '2026-08-01T00:00:00Z',
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('RN-108 — os cinco estados do corpo (aba Catálogo)', () => {
+  it('carregando: mostra o skeleton antes do mapa responder, e os dados depois', async () => {
+    mockSession()
+    let resolveMap: (value: AdditionalCoverageMapResponse) => void = () => {}
+    const deferred = new Promise<AdditionalCoverageMapResponse>((resolve) => { resolveMap = resolve })
+    registerEndpoint('/api/additional-coverage-map', { method: 'GET', handler: () => deferred })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+
+    expect(wrapper.find('[data-test="state-loading"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(false)
+
+    resolveMap({ coverages: [multas], pending: [] })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-loading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
+  })
+
+  it('erro: mostra o estado de erro com "Tentar novamente", que refaz a carga', async () => {
+    mockSession()
+    registerEndpoint('/api/additional-coverage-map', {
+      method: 'GET',
+      handler: () => {
+        throw new Error('falha de rede')
+      },
+    })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-error"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Não foi possível carregar o catálogo')
+
+    mockMap({ coverages: [multas], pending: [] })
+    const retryButton = wrapper.findAll('button').find(b => b.text().includes('Tentar novamente'))
+    await retryButton!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
+  })
+
+  it('vazio — primeiro uso: catálogo e pendências vazios escondem o card de filtros e mostram o CTA', async () => {
+    mockSession()
+    mockMap({ coverages: [], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-first-use"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Você ainda não tem Coberturas Adicionais')
+    // O card de filtros (abas/busca/"Filtros avançados") some inteiro — sem ele, não há como abrir
+    // o drawer, então o teste bate no botão que o abre, não no componente (que continua montado,
+    // só inalcançável, ver `AdditionalCoverageMapFiltersDrawer` sempre presente no template).
+    expect(wrapper.find('input[placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').find(b => b.text().includes('Filtros avançados'))).toBeUndefined()
+  })
+
+  it('vazio — por filtro: busca sem correspondência cita o termo e "Limpar filtros" volta aos dados', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const search = wrapper.find('input[placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"]')
+    await search.setValue('zzz-nao-existe')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('zzz-nao-existe')
+
+    const clearButton = wrapper.findAll('button').find(b => b.text().includes('Limpar filtros'))
+    await clearButton!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
+  })
+
+  it('com dados: mostra a CatalogTable e o rodapé de paginação', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Multas')
+    expect(wrapper.text()).toContain('Exibindo 1–1 de 1')
+  })
+})
+
+describe('Trocar de aba, buscar ou aplicar filtro volta a página para 1', () => {
+  const manyCoverages = Array.from({ length: 12 }, (_, i) => makeCoverage(i + 1))
+  const manyPending = Array.from({ length: 12 }, (_, i) => ({
+    ...pendingItem,
+    id: `p-${i + 1}`,
+    coverageName: `Pendente ${i + 1}`,
+  }))
+
+  it('ao buscar', async () => {
+    mockSession()
+    mockMap({ coverages: manyCoverages, pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(SiPagination).vm.$emit('update:page', 2)
+    await flushAll()
+    expect(wrapper.text()).toContain('Exibindo 11–12 de 12')
+
+    const search = wrapper.find('input[placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"]')
+    await search.setValue('Cobertura')
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Exibindo 1–10 de 12')
+  })
+
+  it('ao trocar de aba', async () => {
+    mockSession()
+    mockMap({ coverages: manyCoverages, pending: manyPending })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(SiPagination).vm.$emit('update:page', 2)
+    await flushAll()
+    expect(wrapper.text()).toContain('Exibindo 11–12 de 12')
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Exibindo 1–10 de 12')
+  })
+
+  it('ao aplicar filtro pelo drawer', async () => {
+    mockSession()
+    mockMap({ coverages: manyCoverages, pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(SiPagination).vm.$emit('update:page', 2)
+    await flushAll()
+    expect(wrapper.text()).toContain('Exibindo 11–12 de 12')
+
+    // Emite `apply` direto no componente do drawer — evita depender do teleport/animação do
+    // `SiNavigationDrawer` só para chegar ao clique do botão (o comportamento do drawer em si já
+    // está coberto por `additional-coverage-filters-drawer.nuxt.spec.ts`).
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: null,
+      modalityName: null,
+      availability: null,
+      linkStatus: null,
+    })
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Exibindo 1–10 de 12')
+  })
+})
+
+describe('RN-043 — na aba Pendentes, os recortes "Situação da cobertura"/"Situação do vínculo" somem do drawer', () => {
+  it('drawer nasce em mode="catalog" e vira mode="pending" ao trocar de aba', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.findComponent(FiltersDrawer).props('mode')).toBe('catalog')
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.findComponent(FiltersDrawer).props('mode')).toBe('pending')
+  })
+})
+
+describe('RN-046 — Desvincular: isLastActiveLink calculado sobre o mapa NÃO filtrado', () => {
+  it('vínculo único ativo (sem filtro): avisa que a cobertura deixa de ser oferecida', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap({ coverages: [fianca], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    // A primeira cobertura nasce expandida (CatalogTable, Task 9) — o botão de desvincular já
+    // está no DOM sem precisar clicar para abrir a linha.
+    const unlinkButton = wrapper.find('[data-test="unlink"]')
+    await unlinkButton.trigger('click')
+    await flushAll()
+
+    // Escopado ao hint do dialog, não ao `document.body` inteiro: o rodapé do `LinkMatrix`
+    // (Task 10) sempre cita "...deixa de ser oferecida..." como explicação geral da RN-046,
+    // independente do vínculo — bater no body inteiro daria falso positivo mesmo com a
+    // lógica de `isLastActiveLinkOf` quebrada.
+    expect(document.body.querySelector('.si-coverage-unlink-dialog__hint')?.textContent)
+      .toContain('deixa de ser oferecida')
+  })
+
+  it('dois vínculos ativos, mas o FILTRO só mostra um: NÃO avisa — a conta é sobre o mapa inteiro', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    // Filtra por Sombrero: a matriz expandida passa a mostrar só o vínculo da Sombrero (1 de 2),
+    // mas o vínculo da AXA continua Ativo no mapa não filtrado.
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      modalityName: null,
+      availability: null,
+      linkStatus: null,
+    })
+    await flushAll()
+
+    expect(wrapper.text()).toContain('1 de 2 vínculos')
+
+    const unlinkButton = wrapper.find('[data-test="unlink"]')
+    await unlinkButton.trigger('click')
+    await flushAll()
+
+    expect(document.body.querySelector('.si-coverage-unlink-dialog__hint')?.textContent)
+      .not.toContain('deixa de ser oferecida')
+    // Confirma que é mesmo o vínculo da Sombrero que está no dialog.
+    expect(document.body.querySelector('.si-coverage-unlink-dialog__origin')?.textContent)
+      .toContain('Sombrero Seguros S/A')
+  })
+
+  it('confirmar desvincula, mostra o toast e recarrega o mapa', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap({ coverages: [fianca], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    let unlinkCalled = false
+    registerEndpoint('/api/imported-additional-coverages/imp-fianca-axa/unlink', {
+      method: 'POST',
+      handler: () => {
+        unlinkCalled = true
+        return { importedCoverageId: 'imp-fianca-axa' }
+      },
+    })
+    mockMap({ coverages: [], pending: [] })
+
+    await wrapper.find('[data-test="unlink"]').trigger('click')
+    await flushAll()
+
+    const confirmButton = [...document.body.querySelectorAll('button')].find(b => b.textContent?.includes('Confirmar'))
+    confirmButton!.dispatchEvent(new Event('click', { bubbles: true }))
+    await flushAll()
+
+    expect(unlinkCalled).toBe(true)
+    expect(document.body.textContent).toContain('Fiança Judicial desvinculada de AXA Seguros S.A.')
+  })
+})
+
+describe('Exportar respeita os filtros aplicados (CSV no grão do vínculo)', () => {
+  it('gera o CSV só com os vínculos que sobrevivem ao filtro', async () => {
+    mockSession()
+    mockMap({ coverages: [multas, fianca], pending: [] })
+
+    let capturedBlob: Blob | null = null
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      capturedBlob = blob as Blob
+      return 'blob:mock'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      modalityName: null,
+      availability: null,
+      linkStatus: null,
+    })
+    await flushAll()
+
+    const exportButton = wrapper.findAll('button').find(b => b.text().includes('Exportar'))
+    await exportButton!.trigger('click')
+
+    expect(capturedBlob).not.toBeNull()
+    const csv = await capturedBlob!.text()
+    expect(csv).toContain('Sombrero Seguros S/A')
+    expect(csv).not.toContain('AXA Seguros S.A.')
+    expect(csv).not.toContain('Fiança Judicial')
+  })
+})
+
+describe('RN-042/RN-045 — Atualizar dispara a importação e recarrega', () => {
+  it('estado de carregamento honesto no botão, e recarrega o mapa ao concluir sem falhas', async () => {
+    mockSession()
+    mockMap({ coverages: [], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    let resolveImport: (value: unknown) => void = () => {}
+    const deferred = new Promise((resolve) => { resolveImport = resolve })
+    registerEndpoint('/api/additional-coverage-imports/run', { method: 'POST', handler: () => deferred })
+    mockMap({ coverages: [multas], pending: [] })
+
+    const updateButton = wrapper.findAll('button').find(b => b.text().includes('Atualizar'))
+    await updateButton!.trigger('click')
+    await flushAll()
+
+    expect(updateButton!.classes()).toContain('v-btn--loading')
+
+    resolveImport({ modalitiesProcessed: 3, modalitiesSucceeded: 3, modalitiesFailed: 0, failures: [] })
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Multas')
+    expect(document.body.textContent).toContain('Importação concluída.')
+  })
+
+  it('falha parcial (RN-045) vira aviso, sem derrubar a tela para o estado de erro', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    registerEndpoint('/api/additional-coverage-imports/run', {
+      method: 'POST',
+      handler: () => ({
+        modalitiesProcessed: 5,
+        modalitiesSucceeded: 4,
+        modalitiesFailed: 1,
+        failures: ['Sombrero Seguros S/A — Executante construtor: tempo de resposta excedido'],
+      }),
+    })
+
+    const updateButton = wrapper.findAll('button').find(b => b.text().includes('Atualizar'))
+    await updateButton!.trigger('click')
+    await flushAll()
+
+    // Falha parcial não é o estado de erro do corpo (a tela continua mostrando o catálogo).
+    expect(wrapper.find('[data-test="state-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('1 falha')
+    expect(wrapper.text()).toContain('tempo de resposta excedido')
+  })
+})

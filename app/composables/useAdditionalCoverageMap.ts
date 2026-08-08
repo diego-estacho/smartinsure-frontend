@@ -8,6 +8,7 @@ export type LinkImportedAdditionalCoverageResponse = components['schemas']['Link
 export type UnlinkImportedAdditionalCoverageResponse = components['schemas']['UnlinkImportedAdditionalCoverageResponse']
 export type IgnoreImportedAdditionalCoverageResponse = components['schemas']['IgnoreImportedAdditionalCoverageResponse']
 export type RestoreImportedAdditionalCoverageResponse = components['schemas']['RestoreImportedAdditionalCoverageResponse']
+export type AdditionalCoverageImportSummaryResponse = components['schemas']['AdditionalCoverageImportSummaryResponse']
 
 /**
  * Mapa de Coberturas Adicionais (RN-043/RN-046): o catálogo canônico (cada Cobertura Adicional com
