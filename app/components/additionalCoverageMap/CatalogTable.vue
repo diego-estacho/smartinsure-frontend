@@ -27,12 +27,15 @@
  * chevron — o próprio rodapé é o botão de expandir do card, com o mesmo `aria-expanded`. Alvos de
  * toque ≥ 44px.
  */
+import type { FunctionalComponent } from 'vue'
+import { h } from 'vue'
 import type { CanonicalCoverageItem, LinkedCoverageItem } from '~/composables/useAdditionalCoverageMap'
 import {
   getAdditionalCoverageAvailabilityView,
   getAdditionalCoverageStatusAction,
   importedCoverageLinkStatuses,
 } from '~/lib/status/additionalCoverages'
+import SiChip from '~/components/ui/SiChip.vue'
 
 const props = withDefaults(defineProps<{
   coverages: CanonicalCoverageItem[]
@@ -106,6 +109,12 @@ function toggleAll() {
   expandedIds.value = allExpanded.value ? [] : props.coverages.map(coverage => coverage.id)
 }
 
+// Rótulo do botão "Expandir todas"/"Recolher todas" — a ÚNICA coisa genuinamente idêntica entre
+// o botão do toolbar desktop (slot `#top` do SiDataTable) e o do toolbar mobile: o resto do
+// markup diverge de propósito (o mobile carrega a classe do alvo de toque de 44px, ADR-017), por
+// isso os dois botões continuam declarados em cada lugar — só o texto foi deduplicado aqui.
+const toggleAllLabel = computed(() => (allExpanded.value ? 'Recolher todas' : 'Expandir todas'))
+
 function insurerLabel(link: LinkedCoverageItem): string {
   return link.insurerTradeName ?? link.insurerName
 }
@@ -156,6 +165,47 @@ function extraInsurerCount(coverage: CanonicalCoverageItem): number {
 function totalLinksFor(coverage: CanonicalCoverageItem): number {
   return props.totalLinksByCoverage[coverage.id] ?? coverage.linked.length
 }
+
+/*
+ * Os três componentes locais abaixo (funcionais, sem estado próprio) existem só para não repetir
+ * a MESMA marcação entre a coluna desktop e o card mobile — cada um renderiza exatamente os
+ * elementos que antes apareciam duplicados nos dois caminhos, sem introduzir wrapper algum: quem
+ * chama continua dono do próprio container (`<div>` na tabela, `<dd>` no card), preservando a
+ * árvore DOM e a aparência de cada caminho como já eram. Vivem aqui (e não em arquivos à parte)
+ * porque o escopo desta correção é só este componente.
+ */
+
+// Pill de disponibilidade — idêntica nos dois caminhos (RN-108: a disponibilidade é derivada no
+// servidor, aqui só se rotula via `getAdditionalCoverageAvailabilityView`).
+const AvailabilityPill: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = ({ coverage }) => {
+  const view = getAdditionalCoverageAvailabilityView(coverage.availability)
+  return h(SiChip, { color: view.color, size: 'small' }, () => view.label)
+}
+
+// Par "contagem de vínculos ativos" + subtítulo — idêntico nos dois caminhos.
+const LinksSummary: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = ({ coverage }) => [
+  h('span', { class: 'si-catalog-table__links-count' }, activeLinks(coverage).length),
+  h('span', { class: 'si-catalog-table__links-subtitle' }, linksSubtitle(coverage)),
+]
+
+// Chips de Seguradora (limite de MAX_INSURER_CHIPS + "+N") com o fallback "Nenhuma Seguradora" —
+// idêntico nos dois caminhos.
+const InsurerChips: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = ({ coverage }) => {
+  const insurers = distinctInsurers(coverage)
+  if (!insurers.length) {
+    return h('span', { class: 'si-catalog-table__muted' }, 'Nenhuma Seguradora')
+  }
+
+  const chips = shownInsurers(coverage).map(insurer =>
+    h(SiChip, { key: insurer.id, size: 'x-small', variant: 'outlined' }, () => insurer.label))
+
+  const extra = extraInsurerCount(coverage)
+  if (extra > 0) {
+    chips.push(h(SiChip, { key: '__extra', size: 'x-small', variant: 'outlined', color: 'secondary' }, () => `+${extra}`))
+  }
+
+  return chips
+}
 </script>
 
 <template>
@@ -182,7 +232,7 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
             data-test="toggle-all"
             @click="toggleAll"
           >
-            {{ allExpanded ? 'Recolher todas' : 'Expandir todas' }}
+            {{ toggleAllLabel }}
           </SiButton>
         </div>
       </template>
@@ -204,46 +254,19 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
 
       <template #[`item.availability`]="{ item }">
         <div class="si-catalog-table__center">
-          <SiChip
-            :color="getAdditionalCoverageAvailabilityView(item.availability).color"
-            size="small"
-          >
-            {{ getAdditionalCoverageAvailabilityView(item.availability).label }}
-          </SiChip>
+          <AvailabilityPill :coverage="item" />
         </div>
       </template>
 
       <template #[`item.activeLinks`]="{ item }">
         <div class="si-catalog-table__links-cell">
-          <span class="si-catalog-table__links-count">{{ activeLinks(item).length }}</span>
-          <span class="si-catalog-table__links-subtitle">{{ linksSubtitle(item) }}</span>
+          <LinksSummary :coverage="item" />
         </div>
       </template>
 
       <template #[`item.insurers`]="{ item }">
         <div class="si-catalog-table__insurer-chips">
-          <template v-if="distinctInsurers(item).length">
-            <SiChip
-              v-for="insurer in shownInsurers(item)"
-              :key="insurer.id"
-              size="x-small"
-              variant="outlined"
-            >
-              {{ insurer.label }}
-            </SiChip>
-            <SiChip
-              v-if="extraInsurerCount(item) > 0"
-              size="x-small"
-              variant="outlined"
-              color="secondary"
-            >
-              +{{ extraInsurerCount(item) }}
-            </SiChip>
-          </template>
-          <span
-            v-else
-            class="si-catalog-table__muted"
-          >Nenhuma Seguradora</span>
+          <InsurerChips :coverage="item" />
         </div>
       </template>
 
@@ -326,7 +349,7 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
           data-test="toggle-all"
           @click="toggleAll"
         >
-          {{ allExpanded ? 'Recolher todas' : 'Expandir todas' }}
+          {{ toggleAllLabel }}
         </SiButton>
       </div>
 
@@ -345,47 +368,20 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
       >
         <div class="si-catalog-cards__head">
           <span class="si-catalog-cards__name">{{ item.name }}</span>
-          <SiChip
-            :color="getAdditionalCoverageAvailabilityView(item.availability).color"
-            size="small"
-          >
-            {{ getAdditionalCoverageAvailabilityView(item.availability).label }}
-          </SiChip>
+          <AvailabilityPill :coverage="item" />
         </div>
 
         <dl class="si-catalog-cards__facts">
           <div class="si-catalog-cards__fact">
             <dt>Vínculos ativos</dt>
             <dd>
-              <span class="si-catalog-table__links-count">{{ activeLinks(item).length }}</span>
-              <span class="si-catalog-table__links-subtitle">{{ linksSubtitle(item) }}</span>
+              <LinksSummary :coverage="item" />
             </dd>
           </div>
           <div class="si-catalog-cards__fact">
             <dt>Seguradoras</dt>
             <dd class="si-catalog-table__insurer-chips">
-              <template v-if="distinctInsurers(item).length">
-                <SiChip
-                  v-for="insurer in shownInsurers(item)"
-                  :key="insurer.id"
-                  size="x-small"
-                  variant="outlined"
-                >
-                  {{ insurer.label }}
-                </SiChip>
-                <SiChip
-                  v-if="extraInsurerCount(item) > 0"
-                  size="x-small"
-                  variant="outlined"
-                  color="secondary"
-                >
-                  +{{ extraInsurerCount(item) }}
-                </SiChip>
-              </template>
-              <span
-                v-else
-                class="si-catalog-table__muted"
-              >Nenhuma Seguradora</span>
+              <InsurerChips :coverage="item" />
             </dd>
           </div>
         </dl>
