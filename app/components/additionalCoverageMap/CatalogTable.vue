@@ -322,6 +322,7 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
           variant="text"
           color="primary"
           size="small"
+          class="si-catalog-cards__toggle-all"
           data-test="toggle-all"
           @click="toggleAll"
         >
@@ -538,6 +539,10 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
 .si-catalog-cards__toolbar {
   display: flex;
   justify-content: flex-end;
+}
+
+.si-catalog-cards__toggle-all {
+  min-block-size: 44px;
 }
 
 .si-catalog-cards__empty {

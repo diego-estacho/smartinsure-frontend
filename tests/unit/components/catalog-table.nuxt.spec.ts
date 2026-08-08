@@ -223,4 +223,23 @@ describe('RN-108 CatalogTable — catálogo de Coberturas Adicionais em linha ex
     await toggle.trigger('click')
     expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
   })
+
+  it('mobile: o botão "Expandir todas/Recolher todas" atinge o alvo de toque mínimo de 44px (ADR-017)', async () => {
+    forceMobileViewport()
+    const wrapper = await mountSuspended(CatalogTable, {
+      props: {
+        coverages: [coverageA, coverageB],
+        totalLinksByCoverage: { 'c-1': 2, 'c-2': 0 },
+        filtered: false,
+      },
+    })
+
+    // happy-dom não faz layout (sem `getBoundingClientRect`/altura computada real), então a
+    // garantia dos 44px é travada por CLASSE — a mesma que aplica `min-block-size: 44px` no CSS
+    // scoped (padrão já usado em `.si-catalog-cards__curation > *` e em
+    // `.si-link-matrix__unlink--mobile`) — não por medição.
+    const toggleAll = wrapper.find('.v-btn[data-test="toggle-all"]')
+    expect(toggleAll.exists()).toBe(true)
+    expect(toggleAll.classes()).toContain('si-catalog-cards__toggle-all')
+  })
 })
