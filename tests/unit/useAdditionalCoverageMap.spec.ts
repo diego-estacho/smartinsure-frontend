@@ -65,3 +65,14 @@ describe('RN-043/RN-046 Mapa de Coberturas Adicionais - composable useAdditional
     })
   })
 })
+
+describe('RN-042 — importação sob demanda pelo Administrador do Sistema', () => {
+  it('dispara a execução da importação', async () => {
+    fetchMock.mockResolvedValueOnce({})
+    const { runAdditionalCoverageImport } = useAdditionalCoverageMap(api)
+
+    await runAdditionalCoverageImport()
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/additional-coverage-imports/run', { method: 'POST' })
+  })
+})

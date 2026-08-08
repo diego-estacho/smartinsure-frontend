@@ -64,11 +64,19 @@ export function useAdditionalCoverageMap(api: typeof $fetch = useNuxtApp().$api 
     })
   }
 
+  // RN-042: a importação pode ser disparada sob demanda pelo Administrador do Sistema. Percorre
+  // todas as Modalidades Importadas das Seguradoras Ativas e habilitadas — é demorada por natureza,
+  // e a tela mostra isso no botão em vez de fingir que é um refresh.
+  async function runAdditionalCoverageImport(): Promise<unknown> {
+    return await api('/api/additional-coverage-imports/run', { method: 'POST' })
+  }
+
   return {
     getAdditionalCoverageMap,
     linkImportedCoverage,
     unlinkImportedCoverage,
     ignoreImportedCoverage,
     restoreImportedCoverage,
+    runAdditionalCoverageImport,
   }
 }
