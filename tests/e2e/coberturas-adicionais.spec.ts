@@ -91,6 +91,29 @@ function buildPending() {
   ]
 }
 
+/**
+ * O `/api/me` (contexto do próprio acesso, RN-064) também precisa ser mockado, embora esta tela não
+ * o consuma: o shell o chama, e o BFF o repassa ao backend real (ADR-008). A sessão sintética do
+ * dev-auth (ADR-009) NÃO é um token que o backend aceite — com a API de pé, `/api/me` volta 401, o
+ * `$api` redireciona para `/login` e a tela nunca renderiza. Sem este mock, a suíte só passa
+ * enquanto o backend estiver fora do ar, o que é uma dependência invisível e traiçoeira.
+ */
+async function mockSession(page: Page) {
+  await page.route('**/api/me', route => route.fulfill({
+    json: {
+      id: '00000000-0000-0000-0000-0000000000aa',
+      name: 'Administrador de Dev',
+      email: 'dev@smartinsure.local',
+      status: 'Active',
+      systemProfileName: 'Administrador do Sistema',
+      activeBrokerageId: null,
+      activePolicyHolderId: null,
+      brokerages: [],
+      policyHolders: [],
+    },
+  }))
+}
+
 /** Registra o GET do mapa respondendo sempre com o estado ATUAL dos closures (mutação otimista). */
 async function mockMap(page: Page, state: { coverages: unknown[], pending: unknown[] }) {
   await page.route('**/api/additional-coverage-map**', route =>
@@ -123,6 +146,7 @@ test.describe('RN-108/RN-043/RN-046 Coberturas Adicionais — curadoria da matri
   test.beforeEach(async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.request.post('/api/auth/dev-login')
+    await mockSession(page)
   })
 
   test('abre com a primeira cobertura expandida; expandir outra linha agrupa por linha, não globalmente (RN-108)', async ({ page }) => {

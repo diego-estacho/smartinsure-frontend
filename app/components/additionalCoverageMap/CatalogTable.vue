@@ -22,6 +22,12 @@
  * o chevron, pinta o fundo da linha aberta). O menu de curadoria fica num wrapper com
  * `@click.stop`: sem isso, abrir o menu também expandiria/recolheria a linha por baixo.
  *
+ * `:hover="false"` é deliberado (e é o que o protótipo faz): o Vuetify renderiza o painel expandido
+ * como mais uma `<tr>`, então o `tr:hover` do `hover` padrão tingia a matriz inteira — nivelando o
+ * cabeçalho de grupo (a Seguradora) com as linhas de modalidade, que é justamente a distinção que o
+ * painel existe para mostrar. A afordância de que a linha é clicável fica com o chevron e o link
+ * "Ver vínculos"/"Fechar", não com o realce de fundo.
+ *
  * Mobile (`useDisplay().mobile`, ADR-017): cards com o mesmo par nome+pill no topo, grid de dois
  * campos (Vínculos ativos/Seguradoras) e um rodapé com as origens + "Ver vínculos"/"Fechar" +
  * chevron — o próprio rodapé é o botão de expandir do card, com o mesmo `aria-expanded`. Alvos de
@@ -129,6 +135,7 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
       expand-on-click
       :row-props="rowProps"
       density="compact"
+      :hover="false"
       :items-per-page="-1"
       hide-default-footer
       class="si-catalog-table__table"

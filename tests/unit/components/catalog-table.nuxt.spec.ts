@@ -266,4 +266,21 @@ describe('RN-108 CatalogTable — catálogo de Coberturas Adicionais em linha ex
     expect(toggleAll.exists()).toBe(true)
     expect(toggleAll.classes()).toContain('si-catalog-cards__toggle-all')
   })
+
+  it('a tabela não tem hover — o painel expandido é uma <tr> e o realce nivelaria grupo e linha', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(CatalogTable, {
+      props: {
+        coverages: [coverageA, coverageB],
+        totalLinksByCoverage: { 'c-1': 2, 'c-2': 0 },
+        filtered: false,
+      },
+    })
+
+    // O Vuetify marca a tabela com `v-table--hover` quando `hover` está ligado, e é essa classe que
+    // habilita o `tr:hover`. Como o painel de vínculos é renderizado como mais uma `<tr>`, o realce
+    // pegava a matriz inteira e igualava o cabeçalho de grupo (a Seguradora) às linhas de
+    // modalidade — a distinção que o painel existe para mostrar. O protótipo também não tem hover.
+    expect(wrapper.find('.si-catalog-table__table').classes()).not.toContain('v-table--hover')
+  })
 })
