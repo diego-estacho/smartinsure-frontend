@@ -3,6 +3,26 @@ import { describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import LinkMatrix from '~/components/additionalCoverageMap/LinkMatrix.vue'
 
+/**
+ * `useDisplay()` do Vuetify deriva `mobile` de `window.innerWidth` contra o breakpoint padrão
+ * (`lg` = 1280, ver `node_modules/vuetify/lib/composables/display.js`) — não há
+ * `mobileBreakpoint` customizado neste projeto. O ambiente de teste (`happy-dom`, via
+ * `@vitest-environment nuxt`) nasce com `innerWidth: 1024`, ou seja, JÁ é mobile por padrão;
+ * por isso os testes que dependem do desktop (a barra de agrupamento) forçam a largura.
+ * Padrão replicado de `tests/unit/components/shell.nuxt.spec.ts` /
+ * `quotation-group-wizard.nuxt.spec.ts` (nenhum spec vizinho força mobile — não havia
+ * precedente para o helper de mobile, então o valor foi escolhido para ficar
+ * inequivocamente abaixo do breakpoint).
+ */
+function forceDesktopViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+  window.dispatchEvent(new Event('resize'))
+}
+function forceMobileViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  window.dispatchEvent(new Event('resize'))
+}
+
 const links = [
   {
     importedCoverageId: 'a',
@@ -39,14 +59,38 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
   })
 
   it('reagrupa por modalidade sem afetar outra instância', async () => {
+    forceDesktopViewport()
+
+    // Duas linhas de Cobertura Adicional abertas ao mesmo tempo: o agrupamento é estado
+    // local por instância, então reagrupar uma não pode vazar para a outra.
+    const wrapperA = await mountSuspended(LinkMatrix, {
+      props: { links, totalLinks: 2, filtered: false },
+    })
+    const wrapperB = await mountSuspended(LinkMatrix, {
+      props: { links, totalLinks: 2, filtered: false },
+    })
+
+    await wrapperA.find('[data-test="group-by-modality"]').trigger('click')
+
+    // A: as duas seguradoras compartilham a modalidade — um grupo só.
+    expect(wrapperA.findAll('.si-link-matrix__group-header')).toHaveLength(1)
+    // B: continua no agrupamento padrão (por seguradora) — os dois grupos originais.
+    expect(wrapperB.findAll('.si-link-matrix__group-header')).toHaveLength(2)
+  })
+
+  it('não renderiza a barra de agrupamento no mobile (alvo de toque, ADR-017)', async () => {
+    forceMobileViewport()
+
     const wrapper = await mountSuspended(LinkMatrix, {
       props: { links, totalLinks: 2, filtered: false },
     })
 
-    await wrapper.find('[data-test="group-by-modality"]').trigger('click')
-
-    // As duas seguradoras compartilham a modalidade: um grupo só.
-    expect(wrapper.findAll('.si-link-matrix__group-header')).toHaveLength(1)
+    expect(wrapper.find('.si-link-matrix__bar').exists()).toBe(false)
+    expect(wrapper.find('[data-test="group-by-insurer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="group-by-modality"]').exists()).toBe(false)
+    // A matriz continua empilhada e agrupada por seguradora (o padrão), com cabeçalhos de grupo.
+    expect(wrapper.find('.si-link-matrix__stacked').exists()).toBe(true)
+    expect(wrapper.findAll('.si-link-matrix__group-header')).toHaveLength(2)
   })
 
   it('mostra a situação de cada vínculo, inclusive Inativo', async () => {
@@ -56,9 +100,14 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
 
     expect(wrapper.text()).toContain('Ativo')
     expect(wrapper.text()).toContain('Inativo')
+    // Rodapé só existe quando há vínculos a exibir.
+    expect(wrapper.text()).toContain('A disponibilidade da cobertura é derivada')
   })
 
   it('anuncia o recorte quando há filtro', async () => {
+    // "X de N vínculos" vive na barra de resumo, que é desktop-only.
+    forceDesktopViewport()
+
     const wrapper = await mountSuspended(LinkMatrix, {
       props: { links: [links[0]!], totalLinks: 2, filtered: true },
     })
@@ -75,6 +124,10 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
     })
 
     expect(semNada.text()).not.toBe(semFiltro.text())
+    // Nos dois vazios, o rodapé (que parafraseia a mesma regra do texto de vazio) não aparece —
+    // rodapé e texto de vazio são mutuamente exclusivos.
+    expect(semNada.text()).not.toContain('A disponibilidade da cobertura é derivada')
+    expect(semFiltro.text()).not.toContain('A disponibilidade da cobertura é derivada')
   })
 
   it('emite unlink com o vínculo clicado', async () => {

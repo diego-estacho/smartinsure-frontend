@@ -12,7 +12,13 @@
  *
  * Desktop: cabeçalho de grupo sticky + corpo com `max-block-size: 380px` e scroll interno — é o
  * que segura ~50 vínculos sem estourar a página. Mobile (`useDisplay().mobile`, ADR-017): sem
- * limite de altura, o card cresce; sem scroll interno.
+ * limite de altura, o card cresce; sem scroll interno; a barra de troca de agrupamento
+ * (`.si-link-matrix__bar`) é desktop-only — no mobile os botões ficariam abaixo do alvo de
+ * toque mínimo de 44px, então a matriz só é exibida já agrupada por Seguradora (o padrão).
+ *
+ * O rodapé de disponibilidade e o texto de vazio são mutuamente exclusivos: o rodapé só
+ * aparece quando há vínculos a exibir, porque os dois textos de vazio já parafraseiam a
+ * mesma regra.
  */
 import type { LinkedCoverageItem } from '~/composables/useAdditionalCoverageMap'
 import { getImportedCoverageLinkStatusView } from '~/lib/status/additionalCoverages'
@@ -95,7 +101,13 @@ const groups = computed<LinkGroup[]>(() => {
 
 <template>
   <div class="si-link-matrix">
-    <div class="si-link-matrix__bar">
+    <!-- Barra de agrupamento: desktop-only (ADR-017) — no mobile os botões de 28px ficariam
+         abaixo do alvo de toque mínimo de 44px; a matriz mobile já vem agrupada por Seguradora
+         (o padrão), só a troca de eixo não está disponível lá. -->
+    <div
+      v-if="!mobile"
+      class="si-link-matrix__bar"
+    >
       <span class="si-link-matrix__summary">{{ panelSummary }}</span>
 
       <div
@@ -262,7 +274,10 @@ const groups = computed<LinkGroup[]>(() => {
       </div>
     </template>
 
-    <p class="si-link-matrix__footer">
+    <p
+      v-if="links.length"
+      class="si-link-matrix__footer"
+    >
       A disponibilidade da cobertura é derivada dos vínculos ativos — ela deixa de ser oferecida quando o último vínculo ativo é removido.
     </p>
   </div>
