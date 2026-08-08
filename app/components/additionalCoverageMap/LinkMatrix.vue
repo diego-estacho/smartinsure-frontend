@@ -1,0 +1,408 @@
+<script setup lang="ts">
+/**
+ * LinkMatrix — o painel expandido da linha de uma Cobertura Adicional canônica (RN-108): a
+ * matriz das Coberturas Adicionais Importadas vinculadas a ela (1 por Seguradora × Modalidade,
+ * dezenas por cobertura). Apresentacional puro (ADR-018): recebe tudo por prop, emite `unlink`,
+ * não busca dado nem decide negócio — a disponibilidade da canônica é derivada no servidor
+ * (RN-108); aqui só se rotula por nome estável (ADR-004), via `getImportedCoverageLinkStatusView`.
+ *
+ * O agrupamento (por Seguradora ou por Modalidade) é estado LOCAL deste componente, por linha —
+ * duas coberturas abertas ao mesmo tempo podem estar agrupadas de formas diferentes. `totalLinks`
+ * é a contagem de vínculos ANTES do filtro (cabeçalho "X de N vínculos" quando `filtered`).
+ *
+ * Desktop: cabeçalho de grupo sticky + corpo com `max-block-size: 380px` e scroll interno — é o
+ * que segura ~50 vínculos sem estourar a página. Mobile (`useDisplay().mobile`, ADR-017): sem
+ * limite de altura, o card cresce; sem scroll interno.
+ */
+import type { LinkedCoverageItem } from '~/composables/useAdditionalCoverageMap'
+import { getImportedCoverageLinkStatusView } from '~/lib/status/additionalCoverages'
+
+const props = defineProps<{
+  links: LinkedCoverageItem[]
+  totalLinks: number
+  filtered: boolean
+  busy?: boolean
+}>()
+
+const emit = defineEmits<{
+  unlink: [link: LinkedCoverageItem]
+}>()
+
+const { mobile } = useDisplay()
+
+type GroupAxis = 'insurer' | 'modality'
+const groupAxis = ref<GroupAxis>('insurer')
+
+const insurerCount = computed(() => new Set(props.links.map(link => link.insurerId)).size)
+
+const panelSummary = computed(() => {
+  const linksLabel = props.filtered
+    ? `${props.links.length} de ${props.totalLinks} vínculos`
+    : `${props.totalLinks} vínculos`
+  const insurerLabel = `${insurerCount.value} seguradora${insurerCount.value === 1 ? '' : 's'}`
+  return `${linksLabel} · ${insurerLabel}`
+})
+
+const emptyText = computed(() =>
+  props.filtered
+    ? 'Nenhum vínculo desta cobertura atende aos filtros aplicados.'
+    : 'Esta cobertura ainda não tem vínculos — ela não é oferecida na cotação até que uma cobertura importada ativa seja vinculada.',
+)
+
+const colALabel = computed(() => (groupAxis.value === 'insurer' ? 'Modalidade importada' : 'Seguradora'))
+const colBLabel = computed(() => (groupAxis.value === 'insurer' ? 'Seguradora' : 'Modalidade importada'))
+
+function insurerLabel(link: LinkedCoverageItem): string {
+  return link.insurerTradeName ?? link.insurerName
+}
+
+function colAValue(link: LinkedCoverageItem): string {
+  return groupAxis.value === 'insurer' ? link.modalityName : insurerLabel(link)
+}
+
+function colBValue(link: LinkedCoverageItem): string {
+  return groupAxis.value === 'insurer' ? insurerLabel(link) : link.modalityName
+}
+
+type LinkGroup = {
+  key: string
+  label: string
+  items: LinkedCoverageItem[]
+}
+
+const groups = computed<LinkGroup[]>(() => {
+  const order: string[] = []
+  const buckets = new Map<string, LinkGroup>()
+
+  for (const link of props.links) {
+    const key = groupAxis.value === 'insurer' ? link.insurerId : link.modalityName
+    let bucket = buckets.get(key)
+    if (!bucket) {
+      bucket = {
+        key,
+        label: groupAxis.value === 'insurer' ? link.insurerName : link.modalityName,
+        items: [],
+      }
+      buckets.set(key, bucket)
+      order.push(key)
+    }
+    bucket.items.push(link)
+  }
+
+  return order.map(key => buckets.get(key)!)
+})
+</script>
+
+<template>
+  <div class="si-link-matrix">
+    <div class="si-link-matrix__bar">
+      <span class="si-link-matrix__summary">{{ panelSummary }}</span>
+
+      <div
+        class="si-link-matrix__group-toggle"
+        role="group"
+        aria-label="Agrupar vínculos por"
+      >
+        <SiButton
+          data-test="group-by-insurer"
+          size="small"
+          :variant="groupAxis === 'insurer' ? 'flat' : 'outlined'"
+          :color="groupAxis === 'insurer' ? 'charcoal' : 'secondary'"
+          @click="groupAxis = 'insurer'"
+        >
+          Agrupar por seguradora
+        </SiButton>
+        <SiButton
+          data-test="group-by-modality"
+          size="small"
+          :variant="groupAxis === 'modality' ? 'flat' : 'outlined'"
+          :color="groupAxis === 'modality' ? 'charcoal' : 'secondary'"
+          @click="groupAxis = 'modality'"
+        >
+          Agrupar por modalidade
+        </SiButton>
+      </div>
+    </div>
+
+    <p
+      v-if="!links.length"
+      class="si-link-matrix__empty"
+    >
+      {{ emptyText }}
+    </p>
+
+    <template v-else>
+      <!-- Desktop: sub-tabela em grid, com scroll interno de 380px (segura ~50 vínculos). -->
+      <div
+        v-if="!mobile"
+        class="si-link-matrix__table"
+      >
+        <div class="si-link-matrix__head">
+          <span>{{ colALabel }}</span>
+          <span>{{ colBLabel }}</span>
+          <span>Nome de origem</span>
+          <span>Situação</span>
+          <span />
+        </div>
+
+        <div class="si-link-matrix__body">
+          <div
+            v-for="group in groups"
+            :key="group.key"
+            class="si-link-matrix__group"
+          >
+            <div class="si-link-matrix__group-header">
+              <span>{{ group.label }}</span>
+              <SiChip
+                size="x-small"
+                variant="tonal"
+                color="secondary"
+              >
+                {{ group.items.length }}
+              </SiChip>
+            </div>
+
+            <div
+              v-for="link in group.items"
+              :key="link.importedCoverageId"
+              class="si-link-matrix__row"
+            >
+              <span class="si-link-matrix__cell">{{ colAValue(link) }}</span>
+              <span class="si-link-matrix__cell">{{ colBValue(link) }}</span>
+              <SiChip
+                size="small"
+                variant="tonal"
+                color="secondary"
+                class="si-link-matrix__origin"
+              >
+                {{ link.coverageName }}
+              </SiChip>
+              <SiChip
+                size="small"
+                :color="getImportedCoverageLinkStatusView(link.status).color"
+              >
+                {{ getImportedCoverageLinkStatusView(link.status).label }}
+              </SiChip>
+              <SiButton
+                data-test="unlink"
+                size="x-small"
+                variant="outlined"
+                color="secondary"
+                prepend-icon="close"
+                :disabled="busy"
+                class="si-link-matrix__unlink"
+                @click="emit('unlink', link)"
+              >
+                Desvincular
+              </SiButton>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile (ADR-017): sem scroll interno — o card cresce; matriz empilhada por vínculo. -->
+      <div
+        v-else
+        class="si-link-matrix__stacked"
+      >
+        <div
+          v-for="group in groups"
+          :key="group.key"
+          class="si-link-matrix__group"
+        >
+          <div class="si-link-matrix__group-header">
+            <span>{{ group.label }}</span>
+            <SiChip
+              size="x-small"
+              variant="tonal"
+              color="secondary"
+            >
+              {{ group.items.length }}
+            </SiChip>
+          </div>
+
+          <div
+            v-for="link in group.items"
+            :key="link.importedCoverageId"
+            class="si-link-matrix__stacked-item"
+          >
+            <div class="si-link-matrix__stacked-line">
+              <span class="si-link-matrix__cell">{{ colAValue(link) }}</span>
+              <SiChip
+                size="small"
+                :color="getImportedCoverageLinkStatusView(link.status).color"
+              >
+                {{ getImportedCoverageLinkStatusView(link.status).label }}
+              </SiChip>
+            </div>
+            <div class="si-link-matrix__stacked-line">
+              <SiChip
+                size="small"
+                variant="tonal"
+                color="secondary"
+                class="si-link-matrix__origin"
+              >
+                {{ link.coverageName }}
+              </SiChip>
+              <SiButton
+                data-test="unlink"
+                size="small"
+                variant="outlined"
+                color="secondary"
+                prepend-icon="close"
+                :disabled="busy"
+                class="si-link-matrix__unlink si-link-matrix__unlink--mobile"
+                @click="emit('unlink', link)"
+              >
+                Desvincular
+              </SiButton>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <p class="si-link-matrix__footer">
+      A disponibilidade da cobertura é derivada dos vínculos ativos — ela deixa de ser oferecida quando o último vínculo ativo é removido.
+    </p>
+  </div>
+</template>
+
+<style scoped>
+.si-link-matrix {
+  animation: si-expand 160ms var(--si-ease-out);
+  background: rgb(var(--v-theme-surface));
+  border-block-start: thin solid var(--si-cinza-claro);
+}
+
+.si-link-matrix__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--si-space-3);
+  padding: var(--si-space-3) var(--si-space-5);
+}
+
+.si-link-matrix__summary {
+  font-size: var(--si-fs-caption);
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.si-link-matrix__group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--si-space-2);
+}
+
+.si-link-matrix__empty {
+  margin: 0;
+  padding: var(--si-space-2) var(--si-space-5) var(--si-space-5);
+  font-size: var(--si-fs-small);
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  text-wrap: pretty;
+}
+
+.si-link-matrix__table {
+  background: rgb(var(--v-theme-surface));
+  border-block-end: thin solid var(--si-cinza-claro);
+}
+
+.si-link-matrix__head,
+.si-link-matrix__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 190px 92px 112px;
+  align-items: center;
+  gap: var(--si-space-4);
+  padding-inline: var(--si-space-5);
+}
+
+.si-link-matrix__head {
+  padding-block: var(--si-space-2);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-size: var(--si-fs-caption);
+  font-weight: var(--si-font-weight-semibold);
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.si-link-matrix__body {
+  max-block-size: 380px;
+  overflow-y: auto;
+}
+
+.si-link-matrix__group-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--si-space-2);
+  padding: var(--si-space-2) var(--si-space-5);
+  background: var(--si-divider);
+  border-block-end: thin solid var(--si-cinza-claro);
+  font-size: var(--si-fs-caption);
+  font-weight: var(--si-font-weight-semibold);
+}
+
+.si-link-matrix__row {
+  padding-block: var(--si-space-2);
+  border-block-end: thin solid var(--si-divider);
+}
+
+.si-link-matrix__cell {
+  font-size: var(--si-fs-small);
+  color: rgb(var(--v-theme-on-surface));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.si-link-matrix__origin {
+  justify-self: start;
+  max-inline-size: 100%;
+}
+
+.si-link-matrix__unlink {
+  justify-self: end;
+}
+
+.si-link-matrix__stacked {
+  display: flex;
+  flex-direction: column;
+}
+
+.si-link-matrix__stacked-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--si-space-2);
+  padding: var(--si-space-3) var(--si-space-5);
+  border-block-end: thin solid var(--si-divider);
+  background: rgb(var(--v-theme-surface));
+}
+
+.si-link-matrix__stacked-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--si-space-2);
+}
+
+.si-link-matrix__unlink--mobile {
+  min-block-size: 44px;
+}
+
+.si-link-matrix__footer {
+  margin: 0;
+  padding: var(--si-space-3) var(--si-space-5) var(--si-space-4);
+  font-size: var(--si-fs-caption);
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .si-link-matrix {
+    animation: none;
+  }
+}
+</style>
