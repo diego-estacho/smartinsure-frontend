@@ -25,7 +25,14 @@ const PageHarness = defineComponent({
  * contra o breakpoint padrão (lg = 1280) — o ambiente de teste nasce com 1024, já mobile por
  * padrão (mesmo motivo documentado em `link-matrix.nuxt.spec.ts`). Força desktop para ter o
  * markup de tabela (linha expansível por clique) em vez de cards.
+ *
+ * `window.innerWidth` VAZA entre blocos `it()` neste ambiente — sem restaurar no teardown, a
+ * suíte passa a depender da ORDEM de execução (um teste que roda depois de `forceDesktopViewport`
+ * herdaria 1280 mesmo sem pedir). Guarda o valor original (o "nasce em 1024" do parágrafo acima)
+ * uma única vez, e `afterEach` devolve exatamente esse valor (m4, code review Task 13).
  */
+const ORIGINAL_INNER_WIDTH = window.innerWidth
+
 function forceDesktopViewport() {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
   window.dispatchEvent(new Event('resize'))
@@ -139,6 +146,10 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  // `forceDesktopViewport` muda `window.innerWidth` e NADA o restaurava — sem isso, a suíte
+  // dependia da ordem de execução dos blocos `it()` (m4, code review Task 13).
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: ORIGINAL_INNER_WIDTH })
+  window.dispatchEvent(new Event('resize'))
 })
 
 describe('RN-108 — os cinco estados do corpo (aba Catálogo)', () => {
@@ -181,6 +192,40 @@ describe('RN-108 — os cinco estados do corpo (aba Catálogo)', () => {
     await flushAll()
 
     expect(wrapper.find('[data-test="state-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
+  })
+
+  it('MINOR (m1): "Tentar novamente" dá feedback — volta ao skeleton e o botão fica :loading', async () => {
+    mockSession()
+    registerEndpoint('/api/additional-coverage-map', {
+      method: 'GET',
+      handler: () => {
+        throw new Error('falha de rede')
+      },
+    })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-error"]').exists()).toBe(true)
+
+    let resolveRetry: (value: AdditionalCoverageMapResponse) => void = () => {}
+    const deferred = new Promise<AdditionalCoverageMapResponse>((resolve) => { resolveRetry = resolve })
+    registerEndpoint('/api/additional-coverage-map', { method: 'GET', handler: () => deferred })
+
+    const retryButton = wrapper.findAll('button').find(b => b.text().includes('Tentar novamente'))
+    await retryButton!.trigger('click')
+    await flushAll()
+
+    // Antes de a chamada resolver: o corpo já não é mais o card de erro parado — volta ao skeleton
+    // (feedback real de que algo está acontecendo), e não pula direto pra tabela vazia/com dados.
+    expect(wrapper.find('[data-test="state-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="state-loading"]').exists()).toBe(true)
+
+    resolveRetry({ coverages: [multas], pending: [] })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-loading"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="state-data"]').exists()).toBe(true)
   })
 
@@ -378,6 +423,43 @@ describe('RN-043 — na aba Pendentes, os recortes "Situação da cobertura"/"Si
 
     expect(wrapper.findComponent(FiltersDrawer).props('mode')).toBe('pending')
   })
+
+  it('MINOR (m3): trocar pra Pendentes some com os chips/contagem de availability e linkStatus, que filterPending ignora', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [pendingItem] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    // Na aba Catálogo, aplica availability + linkStatus (junto com insurerId, que filterPending
+    // TAMBÉM usa) — os três geram chip e entram na contagem.
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-axa',
+      modalityName: null,
+      availability: 'Offered',
+      linkStatus: 'Active',
+    })
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Oferecida')
+    expect(wrapper.text()).toContain('Ativo')
+    const filtersButtonBefore = wrapper.findAll('button').find(b => b.text().includes('Filtros avançados'))
+    expect(filtersButtonBefore!.text()).toContain('3')
+
+    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    await pendingTab!.trigger('click')
+    await flushAll()
+
+    // Na aba Pendentes, o drawer já esconde availability/linkStatus (mode="pending") — os chips e
+    // a contagem do badge não podem continuar prometendo um recorte que `filterPending` ignora.
+    expect(wrapper.text()).not.toContain('Oferecida')
+    expect(wrapper.text()).not.toContain('Ativo')
+
+    const filtersButton = wrapper.findAll('button').find(b => b.text().includes('Filtros avançados'))
+    // Só sobra o filtro de Seguradora (que filterPending também respeita) — contagem 1, não 3.
+    expect(filtersButton!.text()).toContain('1')
+    expect(filtersButton!.text()).not.toContain('3')
+  })
 })
 
 describe('IMPORTANT — alvo de toque ≥ 44px no mobile: chips de filtro ativo (ADR-017)', () => {
@@ -544,6 +626,30 @@ describe('Exportar respeita os filtros aplicados (CSV no grão do vínculo)', ()
     expect(csv).toContain('Sombrero Seguros S/A')
     expect(csv).not.toContain('AXA Seguros S.A.')
     expect(csv).not.toContain('Fiança Judicial')
+  })
+
+  it('MINOR (m2): sai com BOM UTF-8 — sem ele, o Excel pt-BR corrompe acentos com separador ";"', async () => {
+    mockSession()
+    mockMap({ coverages: [fianca], pending: [] })
+
+    let capturedBlob: Blob | null = null
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      capturedBlob = blob as Blob
+      return 'blob:mock'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    const exportButton = wrapper.findAll('button').find(b => b.text().includes('Exportar'))
+    await exportButton!.trigger('click')
+
+    expect(capturedBlob).not.toBeNull()
+    const csv = await capturedBlob!.text()
+    expect(csv.charCodeAt(0)).toBe(0xFEFF)
+    expect(csv).toContain('Fiança Judicial')
   })
 })
 

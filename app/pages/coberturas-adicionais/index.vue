@@ -104,11 +104,15 @@ const hasActiveFilters = computed(() =>
   || Boolean(filters.value.availability)
   || Boolean(filters.value.linkStatus))
 
+// Na aba Pendentes, `filterPending` IGNORA availability/linkStatus (não fazem sentido pra uma
+// Importada ainda sem vínculo) — o drawer já esconde os dois campos nesse modo (`mode="pending"`,
+// FiltersDrawer). Chip e contagem precisam contar a MESMA coisa: um filtro que o drawer não deixa
+// nem definir na aba Pendentes não pode continuar contado/mostrado se sobrou de quando o
+// Administrador estava na aba Catálogo (RN-043).
 const activeFilterCount = computed(() => [
   filters.value.insurerId,
   filters.value.modalityName,
-  filters.value.availability,
-  filters.value.linkStatus,
+  ...(tab.value === 'pending' ? [] : [filters.value.availability, filters.value.linkStatus]),
 ].filter(Boolean).length)
 
 type FilterChip = { key: keyof AdditionalCoverageFilters, label: string }
@@ -122,10 +126,10 @@ const activeFilterChips = computed<FilterChip[]>(() => {
   if (filters.value.modalityName) {
     chips.push({ key: 'modalityName', label: filters.value.modalityName })
   }
-  if (filters.value.availability) {
+  if (tab.value !== 'pending' && filters.value.availability) {
     chips.push({ key: 'availability', label: getAdditionalCoverageAvailabilityView(filters.value.availability).label })
   }
-  if (filters.value.linkStatus) {
+  if (tab.value !== 'pending' && filters.value.linkStatus) {
     chips.push({ key: 'linkStatus', label: getImportedCoverageLinkStatusView(filters.value.linkStatus).label })
   }
   return chips
@@ -178,6 +182,11 @@ const rangeLabel = computed(() => {
 if (import.meta.client) void refresh()
 
 async function refresh() {
+  // "Tentar novamente" chama refresh() a partir do estado de erro: volta pro skeleton (loading)
+  // em vez de deixar o corpo de erro parado sem feedback nenhum. Fora desse caso (refresh após
+  // mutação, já com `listState === 'data'`), NÃO mexe em `listState` — a regra de sucesso/erro
+  // mutuamente exclusivos (handoff, mesma das telas irmãs) continua intacta.
+  if (listState.value === 'error') listState.value = 'loading'
   loading.value = true
   try {
     const map = await getAdditionalCoverageMap()
@@ -266,7 +275,11 @@ async function runImport() {
 // paginação: o CSV é sobre `filteredCoverages`, não sobre `pageResult.items`.
 function exportCsv() {
   const csv = buildLinksCsv(filteredCoverages.value)
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  // BOM UTF-8 (escapado de propósito como U+FEFF — nunca um caractere invisível literal
+  // no fonte, ver \uFEFF abaixo): sem ele, com separador `;` e acentos, o Excel
+  // pt-BR abre "Fiança"/"Multas e penalidades" corrompidos (detecta a codificação errada
+  // sem o BOM na frente).
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
@@ -615,6 +628,7 @@ async function confirmIgnore() {
       >
         <SiButton
           :prepend-icon="'refresh'"
+          :loading="loading"
           @click="refresh"
         >
           Tentar novamente
