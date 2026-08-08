@@ -153,6 +153,54 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ─── Linha expansível (.si-table) ───────────────────────────────────────────
+ * A linha inteira é o botão de expandir; o chevron gira 180° ao abrir e a linha
+ * aberta mantém o fundo do app para amarrar visualmente com o painel.
+ */
+.si-table.v-table .si-table__chevron {
+  inline-size: 18px;
+  block-size: 18px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  transition: transform var(--si-dur-fast) var(--si-ease-out), color var(--si-dur-fast) var(--si-ease-out);
+}
+
+.si-table.v-table tr[aria-expanded="true"] .si-table__chevron {
+  transform: rotate(180deg);
+  color: rgb(var(--v-theme-primary));
+}
+
+.si-table.v-table tr[aria-expanded="true"] > td {
+  background: rgb(var(--v-theme-background));
+}
+
+@keyframes si-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes si-shimmer {
+  from {
+    background-position: -320px 0;
+  }
+
+  to {
+    background-position: 320px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .si-table.v-table .si-table__chevron {
+    transition: none;
+  }
+}
+
 /* ─── SiIconButton (.si-icon-button — icon-button discreto do DS) ─────────────
  * DS (components/Table.card.html .iconbtn): botão-ícone quadrado arredondado, transparente,
  * cinza (fg-muted); hover com faixa clara e texto carvão; o "ver" (tone="view") fica verde no
