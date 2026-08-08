@@ -78,19 +78,32 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
     expect(wrapperB.findAll('.si-link-matrix__group-header')).toHaveLength(2)
   })
 
-  it('não renderiza a barra de agrupamento no mobile (alvo de toque, ADR-017)', async () => {
+  it('IMPORTANT 3 (code review final): não renderiza os BOTÕES de agrupamento no mobile (alvo de toque, ADR-017), mas mantém o resumo', async () => {
     forceMobileViewport()
 
     const wrapper = await mountSuspended(LinkMatrix, {
       props: { links, totalLinks: 2, filtered: false },
     })
 
-    expect(wrapper.find('.si-link-matrix__bar').exists()).toBe(false)
+    // Só os botões (28px, abaixo do alvo de toque de 44px) somem — a barra em si e o resumo
+    // continuam, senão o Administrador perde o único sinal de "X de N vínculos" no mobile.
     expect(wrapper.find('[data-test="group-by-insurer"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="group-by-modality"]').exists()).toBe(false)
+    expect(wrapper.find('[role="group"]').exists()).toBe(false)
+    expect(wrapper.find('.si-link-matrix__summary').exists()).toBe(true)
     // A matriz continua empilhada e agrupada por seguradora (o padrão), com cabeçalhos de grupo.
     expect(wrapper.find('.si-link-matrix__stacked').exists()).toBe(true)
     expect(wrapper.findAll('.si-link-matrix__group-header')).toHaveLength(2)
+  })
+
+  it('IMPORTANT 3 (code review final): no mobile, com filtro ativo, o resumo "X de N vínculos" continua visível', async () => {
+    forceMobileViewport()
+
+    const wrapper = await mountSuspended(LinkMatrix, {
+      props: { links: [links[0]!], totalLinks: 2, filtered: true },
+    })
+
+    expect(wrapper.find('.si-link-matrix__summary').text()).toContain('1 de 2 vínculos')
   })
 
   it('mostra a situação de cada vínculo, inclusive Inativo', async () => {
@@ -102,6 +115,17 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
     expect(wrapper.text()).toContain('Inativo')
     // Rodapé só existe quando há vínculos a exibir.
     expect(wrapper.text()).toContain('A disponibilidade da cobertura é derivada')
+  })
+
+  it('m1 (code review final): pluraliza "vínculo" corretamente quando totalLinks é 1', async () => {
+    forceDesktopViewport()
+
+    const wrapper = await mountSuspended(LinkMatrix, {
+      props: { links: [links[0]!], totalLinks: 1, filtered: false },
+    })
+
+    expect(wrapper.find('.si-link-matrix__summary').text()).toContain('1 vínculo')
+    expect(wrapper.find('.si-link-matrix__summary').text()).not.toContain('1 vínculos')
   })
 
   it('anuncia o recorte quando há filtro', async () => {

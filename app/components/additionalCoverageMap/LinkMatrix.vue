@@ -12,9 +12,13 @@
  *
  * Desktop: cabeçalho de grupo sticky + corpo com `max-block-size: 380px` e scroll interno — é o
  * que segura ~50 vínculos sem estourar a página. Mobile (`useDisplay().mobile`, ADR-017): sem
- * limite de altura, o card cresce; sem scroll interno; a barra de troca de agrupamento
- * (`.si-link-matrix__bar`) é desktop-only — no mobile os botões ficariam abaixo do alvo de
- * toque mínimo de 44px, então a matriz só é exibida já agrupada por Seguradora (o padrão).
+ * limite de altura, o card cresce; sem scroll interno; só os BOTÕES de troca de agrupamento
+ * (`.si-link-matrix__group-toggle`) são desktop-only — no mobile eles ficariam abaixo do alvo de
+ * toque mínimo de 44px, então a matriz só é exibida já agrupada por Seguradora (o padrão). O
+ * resumo (`panelSummary`, "X de N vínculos") continua visível nos dois caminhos (Important 3,
+ * code review final): é o único sinal de que existem vínculos escondidos pelo filtro quando a
+ * matriz encolhe no mobile — escondê-lo junto dos botões apagava esse sinal sem necessidade
+ * nenhuma de alvo de toque (o resumo não é clicável).
  *
  * O rodapé de disponibilidade e o texto de vazio são mutuamente exclusivos: o rodapé só
  * aparece quando há vínculos a exibir, porque os dois textos de vazio já parafraseiam a
@@ -42,9 +46,13 @@ const groupAxis = ref<GroupAxis>('insurer')
 const insurerCount = computed(() => new Set(props.links.map(link => link.insurerId)).size)
 
 const panelSummary = computed(() => {
+  // m1 (code review final): "vínculos" pluraliza pelo TOTAL (o "N" que a frase descreve nos dois
+  // formatos — sozinho, ou como denominador de "X de N") — "1 de 1 vínculo" e "1 vínculo", nunca
+  // "1 vínculos".
+  const linksSuffix = props.totalLinks === 1 ? 'vínculo' : 'vínculos'
   const linksLabel = props.filtered
-    ? `${props.links.length} de ${props.totalLinks} vínculos`
-    : `${props.totalLinks} vínculos`
+    ? `${props.links.length} de ${props.totalLinks} ${linksSuffix}`
+    : `${props.totalLinks} ${linksSuffix}`
   const insurerLabel = `${insurerCount.value} seguradora${insurerCount.value === 1 ? '' : 's'}`
   return `${linksLabel} · ${insurerLabel}`
 })
@@ -101,16 +109,15 @@ const groups = computed<LinkGroup[]>(() => {
 
 <template>
   <div class="si-link-matrix">
-    <!-- Barra de agrupamento: desktop-only (ADR-017) — no mobile os botões de 28px ficariam
-         abaixo do alvo de toque mínimo de 44px; a matriz mobile já vem agrupada por Seguradora
-         (o padrão), só a troca de eixo não está disponível lá. -->
-    <div
-      v-if="!mobile"
-      class="si-link-matrix__bar"
-    >
+    <!-- O resumo (Important 3) fica visível nos dois caminhos — só os BOTÕES de agrupamento são
+         desktop-only (ADR-017): no mobile eles ficariam abaixo do alvo de toque mínimo de 44px;
+         a matriz mobile já vem agrupada por Seguradora (o padrão), só a troca de eixo não está
+         disponível lá. -->
+    <div class="si-link-matrix__bar">
       <span class="si-link-matrix__summary">{{ panelSummary }}</span>
 
       <div
+        v-if="!mobile"
         class="si-link-matrix__group-toggle"
         role="group"
         aria-label="Agrupar vínculos por"
