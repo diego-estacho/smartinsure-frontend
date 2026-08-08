@@ -185,16 +185,6 @@
   }
 }
 
-@keyframes si-shimmer {
-  from {
-    background-position: -320px 0;
-  }
-
-  to {
-    background-position: 320px 0;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .si-table.v-table .si-table__chevron {
     transition: none;
