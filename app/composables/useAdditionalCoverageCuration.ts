@@ -70,9 +70,11 @@ export function filterCoverages(
     .filter((coverage) => {
       // Cobertura sem nenhum vínculo correspondente sai da listagem — mas só quando havia um recorte
       // capaz de esvaziá-la. Sem recorte, a cobertura sem vínculo é justamente o que precisa aparecer.
-      if (!term && !hasLinkFilter(criteria)) return true
+      // Com filtro de vínculo ativo, a busca por nome nunca ressuscita uma cobertura que ficou sem
+      // nenhum vínculo sobrevivente — o `||` abaixo só se aplica quando não há filtro de vínculo.
+      if (hasLinkFilter(criteria)) return coverage.linked.length > 0
 
-      if (!term) return coverage.linked.length > 0
+      if (!term) return true
 
       return normalize(coverage.name).includes(term) || coverage.linked.length > 0
     })
@@ -95,22 +97,23 @@ export function filterPending(
 }
 
 export function paginate<T>(items: T[], page: number, pageSize: number) {
+  const size = Math.max(1, pageSize)
   const total = items.length
-  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const pageCount = Math.max(1, Math.ceil(total / size))
   const current = Math.min(Math.max(page, 1), pageCount)
-  const start = (current - 1) * pageSize
+  const start = (current - 1) * size
 
   return {
-    items: items.slice(start, start + pageSize),
+    items: items.slice(start, start + size),
     from: total === 0 ? 0 : start + 1,
-    to: Math.min(start + pageSize, total),
+    to: Math.min(start + size, total),
     total,
     pageCount,
   }
 }
 
 function escapeCsv(value: string): string {
-  return /["\n;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+  return /["\r\n;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }
 
 /** Exporta no grão do VÍNCULO — uma linha por Cobertura Adicional Importada vinculada. */

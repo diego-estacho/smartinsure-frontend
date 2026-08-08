@@ -137,6 +137,24 @@ describe('RN-108 — o filtro atravessa os dois níveis', () => {
     expect(result!.linked).toHaveLength(2)
   })
 
+  it('busca por nome não ressuscita cobertura que o filtro de vínculo esvaziou', () => {
+    const multas = coverage('Multas', [link()]) // só tem vínculo da AXA
+
+    const result = filterCoverages([multas], { ...emptyCriteria, insurerId: SOMBRERO, search: 'multas' })
+
+    expect(result).toHaveLength(0)
+  })
+
+  it('busca por nome com filtro de vínculo mantém a cobertura só com os vínculos que passaram', () => {
+    const multas = coverage('Multas', [link(), link({ insurerId: SOMBRERO })])
+
+    const [result] = filterCoverages([multas], { ...emptyCriteria, insurerId: AXA, search: 'multas' })
+
+    expect(result).toBeDefined()
+    expect(result!.linked).toHaveLength(1)
+    expect(result!.linked[0]!.insurerId).toBe(AXA)
+  })
+
   it('filtra a cobertura pela disponibilidade sem tocar nos vínculos', () => {
     const multas = coverage('Multas', [link()], 'Offered')
     const orfa = coverage('Órfã', [link({ status: 'Inactive' })], 'NoActiveLink')
@@ -154,7 +172,7 @@ describe('RN-108 — o filtro atravessa os dois níveis', () => {
   })
 })
 
-describe('filterPending', () => {
+describe('filterPending (RN-108)', () => {
   it('filtra pendências por Seguradora e por Modalidade Importada', () => {
     const axaItem = pendingItem()
     const sombreroItem = pendingItem({ insurerId: SOMBRERO, modalityName: 'Empreiteiro global' })
@@ -197,9 +215,23 @@ describe('paginate', () => {
     expect(result.items).toEqual([1, 2, 3])
     expect(result.pageCount).toBe(1)
   })
+
+  it('trata pageSize inválido (0 ou negativo) como 1 em vez de estourar pageCount para Infinity', () => {
+    const zero = paginate([1, 2, 3], 1, 0)
+
+    expect(zero.pageCount).toBe(3)
+    expect(zero.items).toEqual([1])
+    expect(zero.from).toBe(1)
+    expect(zero.to).toBe(1)
+
+    const negative = paginate([1, 2, 3], 1, -5)
+
+    expect(negative.pageCount).toBe(3)
+    expect(negative.items).toEqual([1])
+  })
 })
 
-describe('buildLinksCsv', () => {
+describe('buildLinksCsv (RN-108)', () => {
   it('exporta no grão do vínculo, não no da cobertura', () => {
     const multas = coverage('Multas', [link(), link({ insurerTradeName: 'SOM', insurerId: SOMBRERO })])
 
@@ -248,14 +280,15 @@ describe('buildLinksCsv', () => {
   })
 })
 
-describe('collectInsurerOptions', () => {
+describe('collectInsurerOptions (RN-108)', () => {
   it('junta as seguradoras dos vínculos e das pendências, sem repetir', () => {
     const multas = coverage('Multas', [link()])
     const pending = [pendingItem(), pendingItem({ insurerId: SOMBRERO, insurerName: 'Sombrero Cia' })]
 
     const options = collectInsurerOptions([multas], pending)
 
-    expect(options.map(o => o.value)).toEqual([AXA, SOMBRERO].sort())
+    // Ordem esperada por título ('AXA Seguros S.A.' antes de 'Sombrero Cia'), não por UUID.
+    expect(options.map(o => o.value)).toEqual([AXA, SOMBRERO])
   })
 
   it('ordena as opções por título', () => {
@@ -267,7 +300,7 @@ describe('collectInsurerOptions', () => {
   })
 })
 
-describe('collectModalityOptions', () => {
+describe('collectModalityOptions (RN-108)', () => {
   it('junta as modalidades dos vínculos e das pendências, sem repetir', () => {
     const multas = coverage('Multas', [link({ modalityName: 'Executante construtor' })])
     const pending = [pendingItem({ modalityName: 'Executante construtor' }), pendingItem({ modalityName: 'Empreiteiro global' })]
