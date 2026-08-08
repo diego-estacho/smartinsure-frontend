@@ -40,13 +40,6 @@ const emit = defineEmits<{
 
 const { isMobile } = useIsMobile()
 
-const emptyFilters: AdditionalCoverageFilters = {
-  insurerId: null,
-  modalityName: null,
-  availability: null,
-  linkStatus: null,
-}
-
 const draft = ref<AdditionalCoverageFilters>({ ...props.filters })
 
 // Ressincroniza o rascunho a cada abertura e liga o Esc-para-fechar enquanto aberto (a11y —
@@ -98,7 +91,6 @@ function apply() {
 }
 
 function clear() {
-  draft.value = { ...emptyFilters }
   emit('clear')
   close()
 }
@@ -163,7 +155,7 @@ function clear() {
       </div>
 
       <p class="si-coverage-filters__note">
-        Para achar por nome da cobertura, nome de origem, Seguradora ou Modalidade, use o campo de busca da listagem.
+        Para achar por nome da cobertura ou nome de origem, use o campo de busca da listagem — ele procura pelos dois.
       </p>
     </div>
 
@@ -171,13 +163,13 @@ function clear() {
       <SiButton
         variant="outlined"
         color="secondary"
-        class="si-coverage-filters__clear"
+        :class="['si-coverage-filters__clear', { 'si-coverage-filters__clear--mobile': isMobile }]"
         @click="clear"
       >
         Limpar
       </SiButton>
       <SiButton
-        class="si-coverage-filters__apply"
+        :class="['si-coverage-filters__apply', { 'si-coverage-filters__apply--mobile': isMobile }]"
         @click="apply"
       >
         Aplicar filtros
@@ -237,6 +229,17 @@ function clear() {
 
 .si-coverage-filters__apply {
   flex: 1;
+}
+
+/* Alvo de toque ≥ 44px no mobile (ADR-017/WCAG 2.5.5) — mesmo padrão de
+ * `.si-pending-cards__action` (PendingTable.vue) e `.si-link-matrix__unlink--mobile`
+ * (LinkMatrix.vue): `SiButton` sem `size` resolve para `size="default"` (36px), não serve;
+ * o desktop mantém o tamanho padrão, só o mobile ganha `min-block-size: 44px` explícito.
+ * `quotations/FiltersDrawer.vue` (o espelhado) tem o mesmo problema — fora de escopo aqui,
+ * já registrado como dívida técnica. */
+.si-coverage-filters__clear--mobile,
+.si-coverage-filters__apply--mobile {
+  min-block-size: 44px;
 }
 
 /* Mobile: bottom sheet (location="bottom") — topo arredondado, altura limitada, corpo
