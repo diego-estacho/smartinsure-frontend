@@ -21,10 +21,15 @@ const PageHarness = defineComponent({
 })
 
 /**
- * `useDisplay()` do Vuetify (CatalogTable/PendingTable) deriva `mobile` de `window.innerWidth`
- * contra o breakpoint padrão (lg = 1280) — o ambiente de teste nasce com 1024, já mobile por
- * padrão (mesmo motivo documentado em `link-matrix.nuxt.spec.ts`). Força desktop para ter o
- * markup de tabela (linha expansível por clique) em vez de cards.
+ * `useDisplay()` do Vuetify (CatalogTable/PendingTable, e agora as abas desta página também —
+ * handoff §"Mobile") deriva `mobile` de `window.innerWidth` contra o breakpoint padrão (lg =
+ * 1280) — o ambiente de teste nasce com 1024, já mobile por padrão (mesmo motivo documentado em
+ * `link-matrix.nuxt.spec.ts`). Força desktop para ter o markup de tabela (linha expansível por
+ * clique) em vez de cards — e, desde a troca de aba por chips no mobile, também o `VTabs`
+ * sublinhado em vez dos chips carvão. Os testes que só trocam de aba (sem depender de tabela vs.
+ * card) usam `[role="tab"]` em vez de `VTab` — cobre as duas variantes sem se importar com qual
+ * está ativa no viewport padrão (ver `additional-coverages-mobile-tabs.nuxt.spec.ts` para o
+ * comportamento específico do chip mobile).
  *
  * `window.innerWidth` VAZA entre blocos `it()` neste ambiente — sem restaurar no teardown, a
  * suíte passa a depender da ORDEM de execução (um teste que roda depois de `forceDesktopViewport`
@@ -324,8 +329,11 @@ describe('IMPORTANT — o card de filtros some no primeiro uso, mas as abas cont
     expect(wrapper.find('input[placeholder="Buscar por cobertura, seguradora, modalidade ou nome de origem"]').exists()).toBe(false)
     expect(wrapper.findAll('button').find(b => b.text().includes('Filtros avançados'))).toBeUndefined()
 
-    // ...mas as abas continuam, e a aba Pendentes leva ao conteúdo que só ela tem.
-    const tabs = wrapper.findAllComponents({ name: 'VTab' })
+    // ...mas as abas continuam, e a aba Pendentes leva ao conteúdo que só ela tem. `[role="tab"]`
+    // (não `VTab`) cobre as duas variantes de aba desta página — o `VTabs` sublinhado no desktop e
+    // os chips carvão no mobile (handoff §"Mobile") — sem acoplar o teste a qual delas está ativa
+    // no viewport padrão do ambiente de teste.
+    const tabs = wrapper.findAll('[role="tab"]')
     expect(tabs.some(t => t.text().includes('Catálogo'))).toBe(true)
     const pendingTab = tabs.find(t => t.text().includes('Pendentes'))
     expect(pendingTab).toBeDefined()
@@ -374,7 +382,7 @@ describe('Trocar de aba, buscar ou aplicar filtro volta a página para 1', () =>
     await flushAll()
     expect(wrapper.text()).toContain('Exibindo 11–12 de 12')
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -417,7 +425,7 @@ describe('RN-043 — na aba Pendentes, os recortes "Situação da cobertura"/"Si
 
     expect(wrapper.findComponent(FiltersDrawer).props('mode')).toBe('catalog')
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -446,7 +454,7 @@ describe('RN-043 — na aba Pendentes, os recortes "Situação da cobertura"/"Si
     const filtersButtonBefore = wrapper.findAll('button').find(b => b.text().includes('Filtros avançados'))
     expect(filtersButtonBefore!.text()).toContain('3')
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -716,7 +724,7 @@ describe('IMPORTANT 1 (code review final) — aba Pendentes: vazio de sucesso ×
     const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
     await flushAll()
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -753,7 +761,7 @@ describe('IMPORTANT 1 (code review final) — aba Pendentes: vazio de sucesso ×
     const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
     await flushAll()
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -775,7 +783,7 @@ describe('IMPORTANT 1 (code review final) — aba Pendentes: vazio de sucesso ×
     })
     await flushAll()
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -799,7 +807,7 @@ describe('IMPORTANT 4 (code review final) — o rodapé da fila conta o TOTAL fi
     const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
     await flushAll()
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 
@@ -822,7 +830,7 @@ describe('MINOR (m3, code review final) — Exportar não gera CSV de pendência
     const exportButtonCatalog = wrapper.findAll('button').find(b => b.text().includes('Exportar'))
     expect(exportButtonCatalog!.attributes('disabled')).toBeUndefined()
 
-    const pendingTab = wrapper.findAllComponents({ name: 'VTab' }).find(t => t.text().includes('Pendentes'))
+    const pendingTab = wrapper.findAll('[role="tab"]').find(t => t.text().includes('Pendentes'))
     await pendingTab!.trigger('click')
     await flushAll()
 

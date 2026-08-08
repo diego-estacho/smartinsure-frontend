@@ -78,6 +78,21 @@ const drawerOpen = ref(false)
 const page = ref(1)
 const pageSize = ref(10)
 
+// Mobile (handoff §"Mobile"): as abas viram chips roláveis (carvão quando ativo) — o `VTabs`
+// sublinhado truncava "Catálogo" na borda dos 390px e deixava ambíguo qual aba estava ativa (o
+// sublinhado verde ficava sob uma aba enquanto o conteúdo exibido era o da outra). Mesmo
+// mecanismo de detecção do resto da tela (`useDisplay().mobile`, ADR-017/breakpoint 1279.98px já
+// usado por CatalogTable/PendingTable/LinkMatrix) — nunca um `@media` isolado, que já causou o
+// descasamento de breakpoint corrigido nesta mesma atividade.
+const { mobile } = useDisplay()
+
+type TabOption = { value: 'catalog' | 'pending', text: string, count: number }
+
+const tabOptions = computed<TabOption[]>(() => [
+  { value: 'catalog', text: 'Catálogo', count: coverages.value.length },
+  { value: 'pending', text: 'Pendentes de mapeamento', count: pending.value.length },
+])
+
 function emptyFilters(): AdditionalCoverageFilters {
   return { insurerId: null, modalityName: null, availability: null, linkStatus: null }
 }
@@ -554,6 +569,7 @@ async function confirmIgnore() {
       class="si-additional-coverages__filters"
     >
       <SiTabs
+        v-if="!mobile"
         v-model="tab"
         class="si-additional-coverages__tabs"
       >
@@ -568,6 +584,33 @@ async function confirmIgnore() {
           :count="pending.length"
         />
       </SiTabs>
+
+      <!-- Mobile: chips roláveis no lugar do `VTabs` sublinhado (handoff §"Mobile"). O chip ativo
+           é carvão sólido (mesmo par variant="flat"/color="charcoal" dos botões de agrupamento do
+           LinkMatrix) — preenchimento sólido não deixa dúvida sobre qual aba está ativa, e a
+           rolagem horizontal com respiro nas bordas evita o truncamento de palavra. -->
+      <div
+        v-else
+        class="si-additional-coverages__tabs si-additional-coverages__tab-chips"
+        role="tablist"
+        aria-label="Abas de Coberturas Adicionais"
+      >
+        <SiButton
+          v-for="option in tabOptions"
+          :key="option.value"
+          role="tab"
+          size="small"
+          :aria-selected="tab === option.value"
+          :variant="tab === option.value ? 'flat' : 'outlined'"
+          :color="tab === option.value ? 'charcoal' : 'secondary'"
+          class="si-additional-coverages__tab-chip"
+          :class="{ 'si-additional-coverages__tab-chip--active': tab === option.value }"
+          @click="tab = option.value"
+        >
+          {{ option.text }}
+          <span class="si-additional-coverages__tab-chip-count">{{ option.count }}</span>
+        </SiButton>
+      </div>
 
       <!-- Busca/filtros avançados/chips: somem no primeiro uso do catálogo, mas as abas acima
            continuam (handoff §2) — sem elas não dá pra alcançar a aba Pendentes. -->
@@ -863,19 +906,63 @@ async function confirmIgnore() {
   padding: 0 var(--si-space-5);
 }
 
-/* m6 (code review final): a 390px, "Pendentes de mapeamento" + o badge de contagem some da faixa
- * de abas ANTES de o Administrador arrastar pra ver — as abas SÃO roláveis (VSlideGroup do
- * Vuetify, ADR-013), mas o respiro lateral de --si-space-5 (20px) de cada lado tirava do rótulo +
- * badge os ~16px que faltavam pra caber os dois. Só em telas bem estreitas: em telas maiores as
- * duas abas já cabem de sobra, sem precisar de scroll. */
-@media (max-width: 600px) {
-  .si-additional-coverages__tabs {
-    padding-inline: var(--si-space-3);
-  }
+/* Mobile: as abas viram chips roláveis (handoff §"Mobile") — substitui de vez o remendo antigo de
+ * padding em 600px que tentava salvar o `VTabs` sublinhado da borda dos 390px (a causa raiz do
+ * truncamento era o próprio `VTabs`; com chips o texto nunca fica preso na borda, cada um tem o
+ * próprio respiro). `.si-additional-coverages__tabs` (comum às duas variantes) já dá o respiro
+ * vertical; aqui o inline é sobrescrito de propósito (ver abaixo). Nunca aparece com `!mobile` —
+ * não precisa de `@media`, o `v-else` do template já é o guard.
+ *
+ * `padding-inline`/`gap` calibrados (medido via `boundingBox()`/`scrollWidth` em 390×844, ver
+ * `sdd/abas-chips-mobile.md`) para os dois rótulos de hoje ("Catálogo"/"Pendentes de
+ * mapeamento" + badge) caberem os DOIS por inteiro a 390px sem precisar rolar — `overflow-x`
+ * continua como rede de segurança (rótulo futuro maior, contagem de 3+ dígitos), nunca como
+ * único mecanismo: rolar SEMPRE corre o risco do vizinho espiar cortado no meio da palavra (era
+ * exatamente o defeito do `VTabs`) — o encaixe exato é a garantia real pros dois rótulos atuais. */
+.si-additional-coverages__tab-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--si-space-1);
+  padding-inline: var(--si-space-2);
+  padding-block: var(--si-space-3);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
 
-  .si-additional-coverages__tabs :deep(.si-tab__count) {
-    margin-inline-start: var(--si-space-1);
-  }
+/* Alvo de toque ≥ 44px (ADR-017) e forma de chip (pill) sobre o `SiButton` — variant/color já
+ * fazem o carvão sólido do ativo vs. hairline do inativo (mesmo par usado pelos botões de
+ * agrupamento do LinkMatrix); aqui só o que falta pra virar "chip": raio pill, não encolher no
+ * carrossel, texto sem quebra (a rolagem resolve o excesso, nunca a quebra de linha). */
+.si-additional-coverages__tab-chip.v-btn {
+  flex: 0 0 auto;
+  min-block-size: 44px;
+  border-radius: var(--si-radius-pill);
+  white-space: nowrap;
+}
+
+.si-additional-coverages__tab-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 20px;
+  block-size: 20px;
+  margin-inline-start: var(--si-space-2);
+  padding-inline: var(--si-space-2);
+  border-radius: var(--si-radius-pill);
+  background: rgb(var(--v-theme-background));
+  color: var(--si-cinza);
+  font-size: var(--si-fs-caption);
+  font-weight: var(--si-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Badge sobre o carvão: tint translúcido do texto-sobre-carvão (o par verde-100/verde-800 do
+ * `.si-tab__count` ativo não existe em superfície escura). */
+.si-additional-coverages__tab-chip--active .si-additional-coverages__tab-chip-count {
+  background: rgba(var(--v-theme-on-charcoal), 0.18);
+  color: rgb(var(--v-theme-on-charcoal));
 }
 
 .si-additional-coverages__search-row {
