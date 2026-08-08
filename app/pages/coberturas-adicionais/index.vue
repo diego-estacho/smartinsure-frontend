@@ -852,10 +852,14 @@ async function confirmIgnore() {
   font-size: var(--si-fs-small);
 }
 
-/* Mobile (< 1024px, ADR-017): header/CTA de largura total, busca/filtros empilham. Alvos de
- * toque ≥ 44px nos botões que não passam pelo skin.css globalmente (SiButton size default é
- * 36px — mesmo padrão de `.si-catalog-cards__toggle-all`/`.si-pending-cards__action`). */
-@media (max-width: 1023.98px) {
+/* Mobile (< 1280px, alinhado ao breakpoint REAL de `useDisplay().mobile` do Vuetify — o mesmo que
+ * `CatalogTable`/`PendingTable` usam pra trocar tabela por cards, ver Task 9/12): header/CTA de
+ * largura total, busca/filtros empilham. Alvos de toque ≥ 44px nos botões que não passam pelo
+ * skin.css globalmente (SiButton size default é 36px — mesmo padrão de
+ * `.si-catalog-cards__toggle-all`/`.si-pending-cards__action`). Antes este bloco usava 1023.98px
+ * (breakpoint `md` do Vuetify) — descasado do breakpoint que os componentes filhos REALMENTE usam;
+ * entre 1024px e 1279px (tablet em retrato) a tela já mostrava cards, sem nenhuma regra de 44px. */
+@media (max-width: 1279.98px) {
   .si-additional-coverages__title {
     font-size: 24px;
   }
@@ -867,16 +871,18 @@ async function confirmIgnore() {
     align-items: stretch;
   }
 
-  /* Alvo de toque ≥ 44px (ADR-017/WCAG 2.5.5) em TODO botão do caminho mobile desta página: header,
-   * busca/filtros avançados, "Limpar filtros" da linha de chips e os botões dos 5 estados (CTA de
-   * primeiro uso, "Tentar novamente", "Limpar filtros" do vazio por filtro — conteúdo passado como
-   * slot ao `SiEmptyState`, então herda o escopo desta página). Não alcança os botões DENTRO de
-   * `CatalogTable`/`PendingTable`/`LinkMatrix` (componentes filhos com escopo próprio) — esses já
-   * têm as próprias classes de 44px (`.si-catalog-cards__toggle-all` etc., Tasks 9/10/12). */
+  /* Alvo de toque ≥ 44px (ADR-017/WCAG 2.5.5) em TODO botão/chip do caminho mobile desta página:
+   * header, busca/filtros avançados, chips de filtro ativo + "Limpar filtros" da linha de chips e
+   * os botões dos 5 estados (CTA de primeiro uso, "Tentar novamente", "Limpar filtros" do vazio por
+   * filtro — conteúdo passado como slot ao `SiEmptyState`, então herda o escopo desta página). Não
+   * alcança os botões DENTRO de `CatalogTable`/`PendingTable`/`LinkMatrix` (componentes filhos com
+   * escopo próprio) — esses já têm as próprias classes de 44px (`.si-catalog-cards__toggle-all`
+   * etc., Tasks 9/10/12). */
   .si-additional-coverages__actions .v-btn,
   .si-additional-coverages__search :deep(.v-field),
   .si-additional-coverages__filters-btn.v-btn,
   .si-additional-coverages__chips .v-btn,
+  .si-additional-coverages__chips .v-chip,
   .si-empty-state .v-btn {
     min-block-size: 44px;
   }

@@ -360,6 +360,36 @@ describe('RN-043 — na aba Pendentes, os recortes "Situação da cobertura"/"Si
   })
 })
 
+describe('IMPORTANT — alvo de toque ≥ 44px no mobile: chips de filtro ativo (ADR-017)', () => {
+  it('a chip de filtro ativo renderiza dentro do container que o @media de mobile mira', async () => {
+    mockSession()
+    mockMap({ coverages: [multas], pending: [] })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/coberturas-adicionais', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-axa',
+      modalityName: null,
+      availability: null,
+      linkStatus: null,
+    })
+    await flushAll()
+
+    // happy-dom não computa `@media`/layout real — a garantia dos 44px em mobile é travada pela
+    // CSS `@media (max-width: 1279.98px) { .si-additional-coverages__chips .v-chip {...} }`; este
+    // teste trava que o SELETOR bate em um nó real: se a marcação mudar, a CSS de touch-target
+    // vira código morto sem que nenhum teste avise (mesmo espírito das suítes de CatalogTable/
+    // PendingTable).
+    const chip = wrapper.find('.si-additional-coverages__chips .v-chip')
+    expect(chip.exists()).toBe(true)
+
+    const clearButton = wrapper.find('.si-additional-coverages__chips .v-btn')
+    expect(clearButton.exists()).toBe(true)
+    expect(clearButton.text()).toBe('Limpar filtros')
+  })
+})
+
 describe('RN-046 — Desvincular: isLastActiveLink calculado sobre o mapa NÃO filtrado', () => {
   it('vínculo único ativo (sem filtro): avisa que a cobertura deixa de ser oferecida', async () => {
     forceDesktopViewport()
