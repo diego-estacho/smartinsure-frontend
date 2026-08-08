@@ -99,8 +99,9 @@ const emit = defineEmits<{ confirm: [] }>()
  * viewport (`SiDialog.vue`, sem `fullscreen` automático), então os botões continuam pequenos por
  * padrão a menos que o mobile ganhe a classe explícita, mesmo padrão de
  * `.si-coverage-filters__clear--mobile` (FiltersDrawer.vue) e `.si-pending-cards__action`
- * (PendingTable.vue). */
-@media (max-width: 1023.98px) {
+ * (PendingTable.vue). 1279.98px alinha ao breakpoint REAL de `useDisplay().mobile` do Vuetify — o
+ * caminho mobile desta jornada começa aí, não em 1024px. */
+@media (max-width: 1279.98px) {
   .si-coverage-unlink-dialog__actions .v-btn {
     min-block-size: 44px;
   }
