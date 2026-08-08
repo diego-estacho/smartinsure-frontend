@@ -24,6 +24,12 @@ const progress = ref(65)
 const tablePage = ref(1)
 const tablePerPage = ref(10)
 
+// Variante sem o resumo embutido ("Mostrando N de total") — só Coberturas adicionais liga
+// `hide-summary` (rodapé já monta o próprio "Exibindo X–Y de Z", handoff §5); refs isoladas
+// pra não acoplar às do card acima (ADR-022 — kit ganha prop nova, vitrine mostra as duas).
+const tablePageNoSummary = ref(1)
+const tablePerPageNoSummary = ref(10)
+
 // Stepper (DS): etapas concluída/atual/futura. `current` clicável volta a etapas já alcançadas.
 const stepperStep = ref(1)
 const stepperSteps = [
@@ -276,6 +282,17 @@ const items = [
           v-model:page="tablePage"
           v-model:items-per-page="tablePerPage"
           :total="2313"
+        />
+
+        <!-- hide-summary: consumidor que já mostra a própria faixa "Exibindo X–Y de Z" no
+             rodapé (Coberturas adicionais) liga esta prop pra não duplicar a contagem —
+             default `false` continua igual acima, pra todas as outras 7 telas. -->
+        <VCardSubtitle class="mt-4">SiPagination — hide-summary (sem o resumo embutido)</VCardSubtitle>
+        <SiPagination
+          v-model:page="tablePageNoSummary"
+          v-model:items-per-page="tablePerPageNoSummary"
+          :total="2313"
+          hide-summary
         />
       </SiCard>
 

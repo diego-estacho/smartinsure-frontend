@@ -760,6 +760,7 @@ async function confirmIgnore() {
               :items-per-page="pageSize"
               :total="activePageMeta.total"
               :per-page-options="[10, 20, 40]"
+              hide-summary
               @update:page="goToPage"
               @update:items-per-page="changePageSize"
             />
@@ -791,6 +792,7 @@ async function confirmIgnore() {
             :items-per-page="pageSize"
             :total="activePageMeta.total"
             :per-page-options="[10, 20, 40]"
+            hide-summary
             @update:page="goToPage"
             @update:items-per-page="changePageSize"
           />

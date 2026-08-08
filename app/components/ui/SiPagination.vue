@@ -14,8 +14,17 @@ const itemsPerPage = defineModel<number>('itemsPerPage', { default: 10 })
 const props = withDefaults(defineProps<{
   total: number
   perPageOptions?: number[]
+  /**
+   * Suprime o resumo "Mostrando N de total resultados" embutido — aditivo, default `false`
+   * preserva o comportamento das 7 telas que já consomem `SiPagination` (corretoras, cotações,
+   * modalidades, perfis, tomadores, usuários, vitrine `/dev/ui`). Só a tela de Coberturas
+   * adicionais liga esta prop: ela já monta o próprio rótulo de faixa ("Exibindo X–Y de Z",
+   * handoff §5) e o resumo embutido duplicava a mesma contagem no rodapé.
+   */
+  hideSummary?: boolean
 }>(), {
   perPageOptions: () => [5, 10, 20, 50],
+  hideSummary: false,
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(props.total / itemsPerPage.value)))
@@ -53,7 +62,7 @@ watch(itemsPerPage, () => {
 
 <template>
   <div class="si-pagination d-flex justify-space-between align-center">
-    <span class="si-pagination__info">
+    <span v-if="!hideSummary" class="si-pagination__info">
       Mostrando {{ shownUpTo }} de {{ total }} resultados
     </span>
 
