@@ -139,6 +139,27 @@ describe('RN-043 — fila de pendências de mapeamento', () => {
     expect(wrapper.find('.si-empty-state__action').exists()).toBe(false)
   })
 
+  it('CRITICAL: com mais de 10 pendências, renderiza todas as linhas sem o rodapé default do VDataTable', async () => {
+    forceDesktopViewport()
+    const many: PendingCoverageItem[] = Array.from({ length: 25 }, (_, i) => ({
+      id: `p-${i}`,
+      importedModalityId: `m-${i}`,
+      insurerId: `i-${i}`,
+      insurerName: `Seguradora ${i}`,
+      insurerTradeName: `SEG${i}`,
+      modalityName: 'Modalidade X',
+      coverageName: `Origem ${i}`,
+      importedAt: '2026-01-01T00:00:00Z',
+    }))
+
+    const wrapper = await mountSuspended(PendingTable, {
+      props: { items: many },
+    })
+
+    expect(wrapper.findAll('tbody > tr')).toHaveLength(25)
+    expect(wrapper.find('.v-data-table-footer').exists()).toBe(false)
+  })
+
   it('desabilita as ações quando busy', async () => {
     forceDesktopViewport()
     const wrapper = await mountSuspended(PendingTable, {

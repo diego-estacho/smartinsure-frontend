@@ -129,6 +129,8 @@ function totalLinksFor(coverage: CanonicalCoverageItem): number {
       expand-on-click
       :row-props="rowProps"
       density="compact"
+      :items-per-page="-1"
+      hide-default-footer
       class="si-catalog-table__table"
     >
       <template #top>

@@ -224,6 +224,30 @@ describe('RN-108 CatalogTable — catálogo de Coberturas Adicionais em linha ex
     expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
   })
 
+  it('CRITICAL: com mais de 10 coberturas, renderiza todas as linhas sem o rodapé default do VDataTable', async () => {
+    forceDesktopViewport()
+    const many = Array.from({ length: 25 }, (_, i) => ({
+      id: `c-${i}`,
+      name: `Cobertura ${i}`,
+      status: 'Active',
+      availability: 'NoActiveLink',
+      linked: [],
+    }))
+    const wrapper = await mountSuspended(CatalogTable, {
+      props: {
+        coverages: many,
+        totalLinksByCoverage: Object.fromEntries(many.map(c => [c.id, 0])),
+        filtered: false,
+      },
+    })
+
+    // A página já pagina e passa só a fatia — o VDataTable não pode paginar de novo nem desenhar
+    // o próprio rodapé (default `itemsPerPage` é 10 e desenharia uma segunda paginação). Conta por
+    // `tr[aria-expanded]` (só as linhas de dado, não a linha expandida extra da primeira cobertura).
+    expect(wrapper.findAll('tr[aria-expanded]')).toHaveLength(25)
+    expect(wrapper.find('.v-data-table-footer').exists()).toBe(false)
+  })
+
   it('mobile: o botão "Expandir todas/Recolher todas" atinge o alvo de toque mínimo de 44px (ADR-017)', async () => {
     forceMobileViewport()
     const wrapper = await mountSuspended(CatalogTable, {

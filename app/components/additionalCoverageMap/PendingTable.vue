@@ -58,7 +58,8 @@ function footerLabel(count: number): string {
       :headers="headers"
       :items="items"
       :loading="loading"
-      :items-per-page="20"
+      :items-per-page="-1"
+      hide-default-footer
       density="compact"
       class="si-pending-table__table"
     >
