@@ -27,15 +27,8 @@
  * chevron — o próprio rodapé é o botão de expandir do card, com o mesmo `aria-expanded`. Alvos de
  * toque ≥ 44px.
  */
-import type { FunctionalComponent } from 'vue'
-import { h } from 'vue'
 import type { CanonicalCoverageItem, LinkedCoverageItem } from '~/composables/useAdditionalCoverageMap'
-import {
-  getAdditionalCoverageAvailabilityView,
-  getAdditionalCoverageStatusAction,
-  importedCoverageLinkStatuses,
-} from '~/lib/status/additionalCoverages'
-import SiChip from '~/components/ui/SiChip.vue'
+import { getAdditionalCoverageStatusAction } from '~/lib/status/additionalCoverages'
 
 const props = withDefaults(defineProps<{
   coverages: CanonicalCoverageItem[]
@@ -55,8 +48,6 @@ const emit = defineEmits<{
 }>()
 
 const { mobile } = useDisplay()
-
-const MAX_INSURER_CHIPS = 4
 
 const headers = [
   { title: '', key: 'chevron', sortable: false, width: 28 },
@@ -115,96 +106,13 @@ function toggleAll() {
 // isso os dois botões continuam declarados em cada lugar — só o texto foi deduplicado aqui.
 const toggleAllLabel = computed(() => (allExpanded.value ? 'Recolher todas' : 'Expandir todas'))
 
-function insurerLabel(link: LinkedCoverageItem): string {
-  return link.insurerTradeName ?? link.insurerName
-}
-
-function activeLinks(coverage: CanonicalCoverageItem): LinkedCoverageItem[] {
-  return coverage.linked.filter(link => link.status === importedCoverageLinkStatuses.active)
-}
-
-function inactiveLinksCount(coverage: CanonicalCoverageItem): number {
-  return coverage.linked.length - activeLinks(coverage).length
-}
-
-// "N inativos"/"nenhum inativo" no estado normal; com filtro ativo, o subtítulo cede lugar ao
-// total pré-filtro ("de N no total") — o número da coluna já reflete o recorte filtrado.
-function linksSubtitle(coverage: CanonicalCoverageItem): string {
-  if (props.filtered) {
-    return `de ${totalLinksFor(coverage)} no total`
-  }
-  const inactive = inactiveLinksCount(coverage)
-  return inactive === 0 ? 'nenhum inativo' : `${inactive} inativo${inactive === 1 ? '' : 's'}`
-}
-
 function originsLabel(coverage: CanonicalCoverageItem): string {
   const origins = [...new Set(coverage.linked.map(link => link.coverageName))]
   return origins.length ? `Origens: ${origins.join(' · ')}` : 'Sem vínculo'
 }
 
-type InsurerSummary = { id: string, label: string }
-
-function distinctInsurers(coverage: CanonicalCoverageItem): InsurerSummary[] {
-  const seen = new Map<string, InsurerSummary>()
-  for (const link of coverage.linked) {
-    if (!seen.has(link.insurerId)) {
-      seen.set(link.insurerId, { id: link.insurerId, label: insurerLabel(link) })
-    }
-  }
-  return [...seen.values()]
-}
-
-function shownInsurers(coverage: CanonicalCoverageItem): InsurerSummary[] {
-  return distinctInsurers(coverage).slice(0, MAX_INSURER_CHIPS)
-}
-
-function extraInsurerCount(coverage: CanonicalCoverageItem): number {
-  return Math.max(0, distinctInsurers(coverage).length - MAX_INSURER_CHIPS)
-}
-
 function totalLinksFor(coverage: CanonicalCoverageItem): number {
   return props.totalLinksByCoverage[coverage.id] ?? coverage.linked.length
-}
-
-/*
- * Os três componentes locais abaixo (funcionais, sem estado próprio) existem só para não repetir
- * a MESMA marcação entre a coluna desktop e o card mobile — cada um renderiza exatamente os
- * elementos que antes apareciam duplicados nos dois caminhos, sem introduzir wrapper algum: quem
- * chama continua dono do próprio container (`<div>` na tabela, `<dd>` no card), preservando a
- * árvore DOM e a aparência de cada caminho como já eram. Vivem aqui (e não em arquivos à parte)
- * porque o escopo desta correção é só este componente.
- */
-
-// Pill de disponibilidade — idêntica nos dois caminhos (RN-108: a disponibilidade é derivada no
-// servidor, aqui só se rotula via `getAdditionalCoverageAvailabilityView`).
-const AvailabilityPill: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = ({ coverage }) => {
-  const view = getAdditionalCoverageAvailabilityView(coverage.availability)
-  return h(SiChip, { color: view.color, size: 'small' }, () => view.label)
-}
-
-// Par "contagem de vínculos ativos" + subtítulo — idêntico nos dois caminhos.
-const LinksSummary: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = ({ coverage }) => [
-  h('span', { class: 'si-catalog-table__links-count' }, activeLinks(coverage).length),
-  h('span', { class: 'si-catalog-table__links-subtitle' }, linksSubtitle(coverage)),
-]
-
-// Chips de Seguradora (limite de MAX_INSURER_CHIPS + "+N") com o fallback "Nenhuma Seguradora" —
-// idêntico nos dois caminhos.
-const InsurerChips: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = ({ coverage }) => {
-  const insurers = distinctInsurers(coverage)
-  if (!insurers.length) {
-    return h('span', { class: 'si-catalog-table__muted' }, 'Nenhuma Seguradora')
-  }
-
-  const chips = shownInsurers(coverage).map(insurer =>
-    h(SiChip, { key: insurer.id, size: 'x-small', variant: 'outlined' }, () => insurer.label))
-
-  const extra = extraInsurerCount(coverage)
-  if (extra > 0) {
-    chips.push(h(SiChip, { key: '__extra', size: 'x-small', variant: 'outlined', color: 'secondary' }, () => `+${extra}`))
-  }
-
-  return chips
 }
 </script>
 
@@ -254,19 +162,23 @@ const InsurerChips: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = (
 
       <template #[`item.availability`]="{ item }">
         <div class="si-catalog-table__center">
-          <AvailabilityPill :coverage="item" />
+          <AdditionalCoverageMapAvailabilityPill :coverage="item" />
         </div>
       </template>
 
       <template #[`item.activeLinks`]="{ item }">
         <div class="si-catalog-table__links-cell">
-          <LinksSummary :coverage="item" />
+          <AdditionalCoverageMapLinksSummary
+            :coverage="item"
+            :filtered="filtered"
+            :total-links="totalLinksFor(item)"
+          />
         </div>
       </template>
 
       <template #[`item.insurers`]="{ item }">
         <div class="si-catalog-table__insurer-chips">
-          <InsurerChips :coverage="item" />
+          <AdditionalCoverageMapInsurerChips :coverage="item" />
         </div>
       </template>
 
@@ -368,20 +280,24 @@ const InsurerChips: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = (
       >
         <div class="si-catalog-cards__head">
           <span class="si-catalog-cards__name">{{ item.name }}</span>
-          <AvailabilityPill :coverage="item" />
+          <AdditionalCoverageMapAvailabilityPill :coverage="item" />
         </div>
 
         <dl class="si-catalog-cards__facts">
           <div class="si-catalog-cards__fact">
             <dt>Vínculos ativos</dt>
             <dd>
-              <LinksSummary :coverage="item" />
+              <AdditionalCoverageMapLinksSummary
+                :coverage="item"
+                :filtered="filtered"
+                :total-links="totalLinksFor(item)"
+              />
             </dd>
           </div>
           <div class="si-catalog-cards__fact">
             <dt>Seguradoras</dt>
             <dd class="si-catalog-table__insurer-chips">
-              <InsurerChips :coverage="item" />
+              <AdditionalCoverageMapInsurerChips :coverage="item" />
             </dd>
           </div>
         </dl>
@@ -482,28 +398,12 @@ const InsurerChips: FunctionalComponent<{ coverage: CanonicalCoverageItem }> = (
   gap: 2px;
 }
 
-.si-catalog-table__links-count {
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--si-font-weight-semibold);
-  font-size: var(--si-fs-small);
-}
-
-.si-catalog-table__links-subtitle {
-  color: var(--si-cinza);
-  font-size: var(--si-fs-caption);
-}
-
 .si-catalog-table__insurer-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--si-space-1);
   padding-block: var(--si-space-1);
-}
-
-.si-catalog-table__muted {
-  color: var(--si-cinza);
-  font-size: var(--si-fs-small);
 }
 
 .si-catalog-table__actions {
