@@ -14,8 +14,8 @@ const modalities: ModalityMapEntry[] = [
     insurers: [
       {
         insurerId: '1',
-        insurerName: 'Essor Seguros S.A.',
-        insurerTradeName: 'Essor',
+        insurerName: 'Excelsior Seguros S.A.',
+        insurerTradeName: 'XLS',
         count: 2,
         origins: ['Performance'],
         acceptedBranches: ['Private', 'Public'],
@@ -46,7 +46,10 @@ describe('RN-109 — listagem do Mapa de Modalidades', () => {
       props: { modalities, totalInsurers: 7 },
     })
 
-    expect(wrapper.text()).toContain('Essor')
+    // A sigla ('XLS') não é substring da razão social ('Excelsior Seguros S.A.'): a asserção
+    // só passa se a implementação de fato preferir `insurerTradeName`.
+    expect(wrapper.text()).toContain('XLS')
+    expect(wrapper.text()).not.toContain('Excelsior Seguros S.A.')
   })
 
   it('rotula a situação da Modalidade pelo nome estável', async () => {
@@ -65,5 +68,87 @@ describe('RN-109 — listagem do Mapa de Modalidades', () => {
     expect(wrapper.text()).toContain('Expandir todas')
     await wrapper.find('[data-test="toggle-all"]').trigger('click')
     expect(wrapper.text()).toContain('Recolher todas')
+  })
+
+  it('poda expandedIds quando a lista de Modalidades muda (ids de outra página não sobrevivem)', async () => {
+    const wrapper = await mountSuspended(ModalityTable, {
+      props: { modalities, totalInsurers: 7 },
+    })
+
+    await wrapper.find('[data-test="toggle-all"]').trigger('click')
+    expect(wrapper.text()).toContain('Recolher todas')
+
+    const otherPage: ModalityMapEntry[] = [
+      {
+        modalityId: 'bbbb',
+        name: 'Seguro Garantia Judicial',
+        status: 'Active',
+        offered: true,
+        branches: ['Public'],
+        insurers: [],
+      },
+    ] as ModalityMapEntry[]
+
+    await wrapper.setProps({ modalities: otherPage, totalInsurers: 7 })
+
+    // O id expandido antigo ('aaaa') não pertence à nova lista: o botão volta a "Expandir todas"
+    // porque `allExpanded` não encontra mais nenhum id podado marcado como aberto.
+    expect(wrapper.text()).toContain('Expandir todas')
+    expect(wrapper.text()).not.toContain('Recolher todas')
+  })
+
+  it('cai na razão social quando a Seguradora não tem sigla', async () => {
+    const noTradeName: ModalityMapEntry[] = [
+      {
+        modalityId: 'cccc',
+        name: 'Garantia Aduaneira',
+        status: 'Active',
+        offered: true,
+        branches: ['Public'],
+        insurers: [
+          {
+            insurerId: '2',
+            insurerName: 'Excelsior Seguros S.A.',
+            insurerTradeName: null,
+            count: 1,
+            origins: ['Performance'],
+            acceptedBranches: ['Public'],
+          },
+        ],
+      },
+    ] as ModalityMapEntry[]
+
+    const wrapper = await mountSuspended(ModalityTable, {
+      props: { modalities: noTradeName, totalInsurers: 7 },
+    })
+
+    expect(wrapper.text()).toContain('Excelsior Seguros S.A.')
+  })
+
+  it('avisa que nenhuma Seguradora oferta quando a lista de Seguradoras vem vazia', async () => {
+    const noInsurers: ModalityMapEntry[] = [
+      {
+        modalityId: 'dddd',
+        name: 'Garantia de Manutenção',
+        status: 'Active',
+        offered: false,
+        branches: ['Private'],
+        insurers: [],
+      },
+    ] as ModalityMapEntry[]
+
+    const wrapper = await mountSuspended(ModalityTable, {
+      props: { modalities: noInsurers, totalInsurers: 7 },
+    })
+
+    expect(wrapper.text()).toContain('Nenhuma seguradora oferta')
+  })
+
+  it('não quebra o rótulo de cobertura quando totalInsurers é zero', async () => {
+    const wrapper = await mountSuspended(ModalityTable, {
+      props: { modalities, totalInsurers: 0 },
+    })
+
+    expect(wrapper.text()).toContain('1 de 0 seguradoras')
   })
 })

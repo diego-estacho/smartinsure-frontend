@@ -11,7 +11,8 @@
  * divergências deliberadas: (1) somente leitura — sem menu de curadoria, sem `@click.stop`; (2)
  * nenhuma linha vem aberta na entrada — o catálogo de Modalidades tem dezenas de linhas (não as 3
  * canônicas de Cobertura Adicional), então abrir a primeira só empurraria as demais para fora da
- * dobra. Por isso não há `watch`/flag `seeded` aqui.
+ * dobra. Por isso não há flag `seeded` aqui — o único `watch` sobre `modalities` existe para
+ * podar `expandedIds` (nunca para semear expansão), ver comentário junto da declaração.
  *
  * Apresentacional (ADR-018): recebe tudo por prop, não emite nada. `offered`/`branches`/
  * `insurers` chegam derivados do servidor (RN-109); aqui só rotulamos (`getModalityStatusView`)
@@ -43,6 +44,16 @@ const headers = [
 // Nenhuma linha vem aberta na entrada: o catálogo é longo e abrir a primeira empurraria as
 // demais para fora da dobra — divergência deliberada do CatalogTable irmão.
 const expandedIds = ref<string[]>([])
+
+// Poda expandedIds quando `modalities` muda de conteúdo: "Expandir todas"/"Recolher todas" (via
+// allExpanded/toggleAll) age sobre a página atual, então um id que pertencia a outra página não
+// pode sobreviver escondido no estado — a próxima paginação/abas traria a linha de volta aberta,
+// contrariando "nenhuma linha vem aberta na entrada". Só remove ids que saíram da lista: nunca
+// fecha nem abre linha que continua presente.
+watch(() => props.modalities, (next) => {
+  const currentIds = new Set(next.map(entry => entry.modalityId))
+  expandedIds.value = expandedIds.value.filter(id => currentIds.has(id))
+})
 
 function isRowExpanded(id: string): boolean {
   return expandedIds.value.includes(id)
