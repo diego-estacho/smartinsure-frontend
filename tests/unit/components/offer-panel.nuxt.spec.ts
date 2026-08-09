@@ -49,6 +49,25 @@ describe('RN-109 — painel de ofertas do Mapa de Modalidades', () => {
     expect(wrapper.text()).toContain('Nenhuma Seguradora oferta esta Modalidade hoje.')
   })
 
+  it('não pinta o chip de ramo com a cor de status positivo (verde)', async () => {
+    const wrapper = await mountSuspended(OfferPanel, { props: { insurers } })
+
+    // Chip de CATEGORIA (ramo) tem que ficar visualmente longe da pílula de SITUAÇÃO ("Ativa"),
+    // que é verde (`success`) e aparece na mesma linha da tabela (ModalityTable). `primary` e
+    // `success` são o mesmo verde (tokens.ts) — nenhum dos dois pode pintar o chip de ramo.
+    const chips = wrapper.findAll('.si-chip')
+    expect(chips).toHaveLength(2)
+    for (const chip of chips) {
+      expect(chip.classes()).not.toContain('text-primary')
+      expect(chip.classes()).not.toContain('text-success')
+    }
+
+    // Cor vem do mapa único `getSuretyBranchView`: Privado em `secondary` (slate), Público em
+    // `info` (azul) — nenhuma das duas é a família verde/âmbar/vermelho de status.
+    expect(chips[0]!.classes()).toContain('text-secondary')
+    expect(chips[1]!.classes()).toContain('text-info')
+  })
+
   it('mantém a frase que explica a origem do dado', async () => {
     const wrapper = await mountSuspended(OfferPanel, { props: { insurers } })
 
