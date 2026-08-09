@@ -279,14 +279,25 @@ function clearDrawerFilters() {
   resetPage()
 }
 
-// Limpa TUDO que estreita a listagem — inclusive a aba, que é um dos caminhos até o vazio por
-// filtro. Com a aba já em "Todas" a redefinição é inócua; com "Inativas" vazia, é o que devolve
-// conteúdo (o botão promete "Limpar filtros", não "limpar alguns filtros").
-function clearAllFilters() {
+// Os dois botões "Limpar filtros" da tela limpam coisas diferentes porque prometem coisas
+// diferentes — a divergência é deliberada.
+//
+// LINHA DE CHIPS: os chips falam exclusivamente do drawer e da busca (a aba nunca vira chip nem
+// conta no badge de "Filtros avançados"). Então este botão desfaz só isso e PRESERVA a aba: quem
+// está em "Inativas" continua em "Inativas". Zerar a aba aqui seria um efeito que nada na linha
+// de chips anuncia.
+function clearChipFilters() {
   filters.value = emptyFilters()
   search.value = ''
-  tab.value = 'all'
   resetPage()
+}
+
+// VAZIO POR FILTRO: este botão promete devolver conteúdo à tela, e a aba é um dos caminhos até o
+// vazio (entrar em "Inativas" sem nenhuma Modalidade Inativa). Por isso limpa TUDO que estreita a
+// listagem, inclusive a aba — com a aba já em "Todas" a redefinição é inócua.
+function clearAllFilters() {
+  clearChipFilters()
+  tab.value = 'all'
 }
 
 function removeFilterChip(key: keyof ModalityMapFilters) {
@@ -597,10 +608,12 @@ async function restore(item: PendingImportedModality) {
         >
           {{ chip.label }}
         </SiChip>
+        <!-- Preserva a aba: os chips falam do drawer e da busca, não da aba (ver clearChipFilters). -->
         <SiButton
           variant="text"
           size="small"
-          @click="clearAllFilters"
+          data-test="clear-chip-filters"
+          @click="clearChipFilters"
         >
           Limpar filtros
         </SiButton>

@@ -342,6 +342,68 @@ describe('RN-109 — abas recortam a exibição; os badges contam o conjunto NÃ
   })
 })
 
+describe('RN-109 — os dois "Limpar filtros" limpam recortes diferentes', () => {
+  const tabOf = (wrapper: { findAll: (s: string) => { text: () => string, classes: () => string[] }[] }, label: string) =>
+    wrapper.findAll('[role="tab"]').find(tab => tab.text().includes(label))!
+
+  it('o botão da LINHA DE CHIPS limpa drawer e busca, mas PRESERVA a aba', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await tabOf(wrapper, 'Inativas').trigger('click')
+    await flushAll()
+
+    // Filtro que a única Inativa (Garantia Aduaneira, ofertada pela Sombrero) atende — assim a
+    // tela fica com conteúdo e a linha de chips aparece, em vez de cair no vazio por filtro.
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      branch: null,
+      status: null,
+      minInsurers: null,
+      maxInsurers: null,
+    })
+    await flushAll()
+
+    const clearChips = wrapper.find('[data-test="clear-chip-filters"]')
+    expect(clearChips.exists()).toBe(true)
+
+    await clearChips.trigger('click')
+    await flushAll()
+
+    // O chip sumiu (o filtro do drawer foi desfeito)...
+    expect(wrapper.find('[data-test="clear-chip-filters"]').exists()).toBe(false)
+    // ...e a aba continua em "Inativas": só Garantia Aduaneira segue na tela. Zerar a aba aqui
+    // (o que a implementação anterior fazia) traria as duas Ativas de volta sem ninguém pedir.
+    expect(wrapper.text()).toContain('Garantia Aduaneira')
+    expect(wrapper.text()).not.toContain('Garantia de Execução')
+    expect(wrapper.text()).not.toContain('Garantia Judicial')
+  })
+
+  it('o botão do VAZIO POR FILTRO limpa também a aba — é o que devolve conteúdo à tela', async () => {
+    mockSession()
+    // Sem nenhuma Modalidade Inativa: a aba "Inativas" é, sozinha, o recorte que esvazia a tela.
+    mockMap(mapOf([execucao, judicial]))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await tabOf(wrapper, 'Inativas').trigger('click')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+
+    await findButton(wrapper, 'Limpar filtros')!.trigger('click')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Garantia de Execução')
+    expect(wrapper.text()).toContain('Garantia Judicial')
+  })
+})
+
 describe('RN-109 — Modalidade Inativa com Seguradoras nunca conta como ofertada (offered vem pronto do servidor)', () => {
   it('Garantia Aduaneira aparece na listagem como Inativa, mas fica fora de "Ofertadas" e do seu badge', async () => {
     mockSession()
