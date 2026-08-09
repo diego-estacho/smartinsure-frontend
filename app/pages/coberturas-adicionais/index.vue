@@ -24,7 +24,6 @@ import {
   collectModalityOptions,
   filterCoverages,
   filterPending,
-  paginate,
   type CurationCriteria,
 } from '~/composables/useAdditionalCoverageCuration'
 import {
@@ -35,6 +34,7 @@ import {
   importedCoverageLinkStatuses,
 } from '~/lib/status/additionalCoverages'
 import { extractApiErrorMessage } from '~/lib/apiError'
+import { paginate } from '~/lib/pagination'
 
 definePageMeta({ layout: 'shell' })
 

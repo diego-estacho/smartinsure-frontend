@@ -3,7 +3,6 @@ import {
   buildOffersCsv,
   collectInsurerOptions,
   filterModalities,
-  paginate,
   type ModalityMapCriteria,
 } from '~/composables/useModalityMapCuration'
 import type { ModalityMapEntry } from '~/composables/useModalityMap'
@@ -126,16 +125,6 @@ describe('RN-109 — recorte do Mapa de Modalidades', () => {
       criteria({ insurerId: excelsior, search: 'Execução' }),
     )
     expect(porNomeDaModalidade).toHaveLength(1)
-  })
-
-  it('pagina preservando a contagem total', () => {
-    const result = paginate([execucao, judicial], 2, 1)
-
-    expect(result.items).toEqual([judicial])
-    expect(result.from).toBe(2)
-    expect(result.to).toBe(2)
-    expect(result.total).toBe(2)
-    expect(result.pageCount).toBe(2)
   })
 
   it('coleta as Seguradoras ofertantes como opções ordenadas, sem repetir', () => {
