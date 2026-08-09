@@ -86,16 +86,32 @@ const judicial = {
   insurers: [],
 } as ModalityMapEntry
 
+// O backend deriva `Offered = Ativa && temSeguradora` — uma Modalidade Inativa NUNCA chega com
+// `offered: true`, mesmo tendo Seguradora ofertante. Esta fixture reproduz exatamente esse par
+// (Inativa + Seguradora + `offered: false`) para que "Ofertadas" só passe lendo o campo pronto —
+// com `insurers.length > 0` (recálculo proibido, RN-109) esta Modalidade entraria por engano.
 const aduaneira = {
   modalityId: 'mod-aduaneira',
   name: 'Garantia Aduaneira',
   status: 'Inactive',
-  offered: true,
+  offered: false,
   branches: ['Public'],
   insurers: [sombrero],
 } as ModalityMapEntry
 
 const threeModalities = [execucao, judicial, aduaneira]
+
+// Duas Seguradoras na MESMA Modalidade — usada para provar que o filtro de Seguradora recorta
+// MODALIDADES, não ofertas: o painel (e o CSV que o espelha) mostram TODAS as Seguradoras que
+// ofertam a Modalidade, mesmo sob filtro de uma delas.
+const fiancaLocaticia = {
+  modalityId: 'mod-fianca-locaticia',
+  name: 'Fiança Locatícia',
+  status: 'Active',
+  offered: true,
+  branches: ['Private', 'Public'],
+  insurers: [excelsior, sombrero],
+} as ModalityMapEntry
 
 const pendingItem: PendingImportedModality = {
   importedModalityId: 'imp-1',
@@ -274,7 +290,10 @@ describe('RN-109 — abas recortam a exibição; os badges contam o conjunto NÃ
     await flushAll()
 
     expect(wrapper.text()).toContain('Garantia de Execução')
-    expect(wrapper.text()).toContain('Garantia Aduaneira')
+    // Garantia Aduaneira tem Seguradora (Sombrero) mas é Inativa: `offered` chega `false` pronto
+    // do servidor. Uma implementação que recalculasse por `insurers.length > 0` a incluiria aqui
+    // por engano — é exatamente o que este teste precisa rejeitar (RN-109).
+    expect(wrapper.text()).not.toContain('Garantia Aduaneira')
     expect(wrapper.text()).not.toContain('Garantia Judicial')
   })
 
@@ -304,8 +323,10 @@ describe('RN-109 — abas recortam a exibição; os badges contam o conjunto NÃ
     const badgeOf = (label: string) =>
       wrapper.findAll('[role="tab"]').find(tab => tab.text().includes(label))!.text()
 
+    // Só Garantia de Execução tem `offered: true` — Garantia Aduaneira é Inativa (offered: false
+    // pronto do servidor, mesmo com Sombrero ofertando) e Garantia Judicial não tem Seguradora.
     expect(badgeOf('Todas')).toContain('3')
-    expect(badgeOf('Ofertadas')).toContain('2')
+    expect(badgeOf('Ofertadas')).toContain('1')
     expect(badgeOf('Inativas')).toContain('1')
 
     const search = wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]')
@@ -314,10 +335,37 @@ describe('RN-109 — abas recortam a exibição; os badges contam o conjunto NÃ
 
     // O corpo encolheu para 1 linha...
     expect(wrapper.text()).toContain('Exibindo 1–1 de 1')
-    // ...mas os badges contam o conjunto NÃO filtrado: contar o filtrado mostraria 1/1/1 aqui.
+    // ...mas os badges contam o conjunto NÃO filtrado: contar o filtrado mostraria 0/0/1 aqui.
     expect(badgeOf('Todas')).toContain('3')
-    expect(badgeOf('Ofertadas')).toContain('2')
+    expect(badgeOf('Ofertadas')).toContain('1')
     expect(badgeOf('Inativas')).toContain('1')
+  })
+})
+
+describe('RN-109 — Modalidade Inativa com Seguradoras nunca conta como ofertada (offered vem pronto do servidor)', () => {
+  it('Garantia Aduaneira aparece na listagem como Inativa, mas fica fora de "Ofertadas" e do seu badge', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    // Aba "Todas": a Modalidade Inativa continua na listagem, com a situação "Inativa" — o mapa
+    // nunca esconde Inativa, só não a conta como ofertada.
+    expect(wrapper.text()).toContain('Garantia Aduaneira')
+    expect(wrapper.text()).toContain('Inativa')
+
+    const offeredTab = wrapper.findAll('[role="tab"]').find(tab => tab.text().includes('Ofertadas'))
+    await offeredTab!.trigger('click')
+    await flushAll()
+
+    // Tem Seguradora (Sombrero) e ainda assim fica fora de "Ofertadas": `offered` já chegou
+    // `false` do servidor porque a Modalidade está Inativa — não é o cliente que decide isso.
+    expect(wrapper.text()).not.toContain('Garantia Aduaneira')
+
+    const badgeOf = (label: string) =>
+      wrapper.findAll('[role="tab"]').find(tab => tab.text().includes(label))!.text()
+    expect(badgeOf('Ofertadas')).toContain('1')
   })
 })
 
@@ -468,9 +516,14 @@ describe('RN-109 — Exportar roda sobre o conjunto filtrado, nunca sobre a pág
     expect(csv).toContain('Modalidade 01')
   })
 
-  it('com filtro de Seguradora, só as ofertas que sobrevivem ao recorte entram no CSV', async () => {
+  // O filtro de Seguradora recorta MODALIDADES, não ofertas: `buildOffersCsv` emite TODAS as
+  // ofertas de cada Modalidade que sobrevive ao filtro — igual ao painel, que também mostra todas
+  // as Seguradoras ofertantes mesmo sob filtro de uma delas (o eixo de comparação da tela é a
+  // Modalidade). Uma Modalidade que o filtro exclui não gera linha nenhuma; uma que sobrevive
+  // leva TODAS as suas ofertas, não só a que casou com o filtro.
+  it('com filtro de Seguradora: a Modalidade que sobrevive ao recorte leva TODAS as suas ofertas ao CSV; a excluída não gera linha', async () => {
     mockSession()
-    mockMap(mapOf(threeModalities))
+    mockMap(mapOf([fiancaLocaticia, execucao]))
     const captured = captureBlob()
 
     const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
@@ -488,8 +541,13 @@ describe('RN-109 — Exportar roda sobre o conjunto filtrado, nunca sobre a pág
     await findButton(wrapper, 'Exportar')!.trigger('click')
 
     const csv = await captured.blob!.text()
+    // Fiança Locatícia aceita Sombrero e sobrevive ao filtro — o CSV traz TANTO Sombrero QUANTO
+    // Excelsior para ela, porque o recorte não estreita as ofertas dentro da Modalidade.
+    expect(csv).toContain('Fiança Locatícia')
     expect(csv).toContain('Sombrero Seguros S/A')
-    expect(csv).not.toContain('Excelsior Seguros S.A.')
+    expect(csv).toContain('Excelsior Seguros S.A.')
+    // Garantia de Execução não aceita Sombrero: o filtro a exclui inteira, sem linha nenhuma.
+    expect(csv).not.toContain('Garantia de Execução')
   })
 
   it('sai com BOM UTF-8 — sem ele o Excel pt-BR corrompe acentos com separador ";"', async () => {
@@ -505,6 +563,67 @@ describe('RN-109 — Exportar roda sobre o conjunto filtrado, nunca sobre a pág
     const csv = await captured.blob!.text()
     expect(csv.charCodeAt(0)).toBe(0xFEFF)
     expect(csv).toContain('Garantia de Execução')
+  })
+})
+
+describe('RN-109 — "Exportar" desabilita quando não há o que exportar (mesmo critério da tela irmã)', () => {
+  it('desabilitado durante o carregamento e habilita assim que os dados chegam', async () => {
+    mockSession()
+    let resolveMap: (value: ModalityMapResponse) => void = () => {}
+    const deferred = new Promise<ModalityMapResponse>((resolve) => { resolveMap = resolve })
+    registerEndpoint('/api/modality-map', { method: 'GET', handler: () => deferred })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeDefined()
+
+    resolveMap(mapOf(threeModalities))
+    await flushAll()
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('desabilitado no vazio de primeiro uso (nada importado ainda)', async () => {
+    mockSession()
+    mockMap(mapOf([]))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('desabilitado no estado de erro da primeira carga', async () => {
+    mockSession()
+    registerEndpoint('/api/modality-map', {
+      method: 'GET',
+      handler: () => {
+        throw new Error('falha de rede')
+      },
+    })
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('desabilitado no vazio por filtro (busca sem resultado) e habilita ao limpar', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]').setValue('zzz-nao-existe')
+    await flushAll()
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeDefined()
+
+    await findButton(wrapper, 'Limpar filtros')!.trigger('click')
+    await flushAll()
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeUndefined()
   })
 })
 

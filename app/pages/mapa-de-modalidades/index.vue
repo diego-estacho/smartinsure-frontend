@@ -82,7 +82,10 @@ const { mobile } = useDisplay()
 type MapTab = 'all' | 'offered' | 'inactive'
 
 const tab = ref<MapTab>('all')
-const search = ref('')
+// `Ref<string | null>`, não `Ref<string>`: o `SiTextField` é `clearable` e grava `null` ao limpar
+// — o tipo agora reflete o que o campo de fato escreve nele (o `criteria` abaixo normaliza pra
+// string vazia antes de repassar ao recorte puro).
+const search = ref<string | null>('')
 const drawerOpen = ref(false)
 const page = ref(1)
 const pageSize = ref(10)
@@ -96,7 +99,7 @@ function emptyFilters(): ModalityMapFilters {
 
 const filters = ref<ModalityMapFilters>(emptyFilters())
 
-const criteria = computed<ModalityMapCriteria>(() => ({ search: search.value, ...filters.value }))
+const criteria = computed<ModalityMapCriteria>(() => ({ search: search.value ?? '', ...filters.value }))
 
 /**
  * Aba → predicado. Recorte de EXIBIÇÃO, não decisão de negócio: `offered` e `status` chegam
@@ -191,6 +194,13 @@ const isEmptyFiltered = computed(() =>
   listState.value === 'data' && hasActiveNarrowing.value && filteredModalities.value.length === 0)
 
 const showFiltersCard = computed(() => listState.value === 'data' && !isEmptyFirstUse.value)
+
+// "Exportar" só faz sentido havendo alguma Modalidade no recorte atual: sem isso, o clique baixa
+// um CSV com só o cabeçalho durante o carregamento, no erro da primeira carga, no vazio de
+// primeiro uso e no vazio por filtro. Mesmo critério da tela irmã (Coberturas Adicionais
+// desabilita "Exportar" quando a aba ativa não teria CSV correspondente): desabilita quando não
+// há o que exportar.
+const canExport = computed(() => filteredModalities.value.length > 0)
 
 const pageResult = computed(() => paginate(filteredModalities.value, page.value, pageSize.value))
 
@@ -296,6 +306,12 @@ function changePageSize(size: number) {
 /**
  * Exporta no grão da OFERTA (uma linha por Modalidade × Seguradora × ramo aceito) sobre o conjunto
  * FILTRADO — nunca sobre a página atual: o CSV é de `filteredModalities`, não de `pageResult.items`.
+ *
+ * O filtro recorta MODALIDADES, não ofertas: `buildOffersCsv` emite TODAS as ofertas de cada
+ * Modalidade que sobrevive ao recorte, nunca só a que casou com o filtro. É deliberado — o painel
+ * da tela também mostra TODAS as Seguradoras que ofertam a Modalidade mesmo sob filtro de uma
+ * delas (o eixo de comparação da tela é a Modalidade); estreitar o CSV para uma única Seguradora
+ * destruiria justamente a comparação que a tela existe para dar. O CSV espelha o painel.
  */
 function exportCsv() {
   const csv = buildOffersCsv(filteredModalities.value)
@@ -459,6 +475,8 @@ async function restore(item: PendingImportedModality) {
           variant="outlined"
           color="secondary"
           prepend-icon="download"
+          :disabled="!canExport"
+          :title="!canExport ? 'Não há Modalidades para exportar.' : undefined"
           @click="exportCsv"
         >
           Exportar
