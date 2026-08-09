@@ -20,7 +20,15 @@ describe('RN-109 — painel de ofertas do Mapa de Modalidades', () => {
     const wrapper = await mountSuspended(OfferPanel, { props: { insurers } })
 
     expect(wrapper.text()).toContain('Essor Seguros S.A.')
-    expect(wrapper.text()).not.toContain('>Essor<')
+
+    // `wrapper.text()` devolve texto sem marcação — `<` e `>` nunca aparecem, então checar
+    // substring com tags (`>Essor<`) nunca falha, seja qual for o dado renderizado. E como a
+    // sigla é prefixo do nome completo, nem uma checagem de substring por palavra isolada
+    // (`\bEssor\b`) distinguiria os dois casos: ela casaria com o "Essor" que abre o nome
+    // completo mesmo que o componente estivesse correto. A comparação honesta é isolar o
+    // elemento que renderiza a Seguradora e conferir que o texto dele é o nome completo
+    // exato — isso falha de verdade se o componente trocar para a sigla.
+    expect(wrapper.get('.si-offer-panel__insurer').text()).toBe(insurers[0].insurerName)
   })
 
   it('escreve os ramos aceitos por extenso, sem sigla nem contador', async () => {

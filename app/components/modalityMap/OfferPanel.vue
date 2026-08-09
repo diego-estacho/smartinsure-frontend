@@ -53,7 +53,7 @@ defineProps<{
 
 <style scoped>
 .si-offer-panel {
-  background: var(--si-fundo);
+  background: rgb(var(--v-theme-background));
   padding: var(--si-space-4) var(--si-space-4) var(--si-space-3);
   padding-inline-start: var(--si-space-12);
 }
