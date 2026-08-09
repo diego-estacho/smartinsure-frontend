@@ -100,6 +100,34 @@ describe('RN-109 — recorte do Mapa de Modalidades', () => {
       .toEqual([judicial])
   })
 
+  it('conta só as ofertas que sobreviveram ao recorte de Seguradora/Ramo na faixa, nunca o total', () => {
+    // A Modalidade tem 2 Seguradoras no total, mas filtrando só pela Excelsior sobra 1 oferta.
+    // minInsurers: 2 tem que zerar o resultado — uma implementação errada que contasse
+    // entry.insurers.length (2, o total) passaria aqui por engano.
+    const result = filterModalities(
+      [execucao],
+      criteria({ insurerId: excelsior, minInsurers: 2 }),
+    )
+    expect(result).toHaveLength(0)
+  })
+
+  it('a busca por Seguradora só considera as ofertas que sobreviveram ao recorte', () => {
+    // Seguradora = Excelsior no drawer + "Essor" na busca: a oferta da Essor já foi eliminada pelo
+    // recorte, então achar o nome dela na busca não pode trazer a Modalidade de volta.
+    const semResultado = filterModalities(
+      [execucao],
+      criteria({ insurerId: excelsior, search: 'Essor' }),
+    )
+    expect(semResultado).toHaveLength(0)
+
+    // Já buscar pelo nome da Modalidade continua funcionando, independente do recorte de ofertas.
+    const porNomeDaModalidade = filterModalities(
+      [execucao],
+      criteria({ insurerId: excelsior, search: 'Execução' }),
+    )
+    expect(porNomeDaModalidade).toHaveLength(1)
+  })
+
   it('pagina preservando a contagem total', () => {
     const result = paginate([execucao, judicial], 2, 1)
 

@@ -41,13 +41,22 @@ function offerMatches(insurer: MapInsurer, criteria: ModalityMapCriteria): boole
   return true
 }
 
-function matchesSearch(entry: ModalityMapEntry, term: string): boolean {
+/**
+ * Casamento pelo nome da Modalidade independe do recorte — buscar o nome sempre pode achar.
+ * Já o casamento por Seguradora só olha as ofertas que sobreviveram ao recorte de Seguradora/Ramo
+ * (`offerMatches`): é decisão de leitura da tela — se o usuário acabou de filtrar `Seguradora =
+ * Excelsior` no drawer, digitar "Essor" na busca não pode trazer de volta uma oferta que o próprio
+ * recorte já eliminou. Os dois filtros valem ao mesmo tempo.
+ */
+function matchesSearch(entry: ModalityMapEntry, term: string, criteria: ModalityMapCriteria): boolean {
   if (!term) return true
   if (normalize(entry.name).includes(term)) return true
 
-  return entry.insurers.some(insurer =>
-    normalize(insurer.insurerName).includes(term)
-    || normalize(insurer.insurerTradeName).includes(term))
+  return entry.insurers
+    .filter(insurer => offerMatches(insurer, criteria))
+    .some(insurer =>
+      normalize(insurer.insurerName).includes(term)
+      || normalize(insurer.insurerTradeName).includes(term))
 }
 
 export function filterModalities(
@@ -58,7 +67,7 @@ export function filterModalities(
 
   return entries.filter((entry) => {
     if (criteria.status && entry.status !== criteria.status) return false
-    if (!matchesSearch(entry, term)) return false
+    if (!matchesSearch(entry, term, criteria)) return false
 
     // Só as ofertas que atendem ao recorte contam para a faixa — filtrar por Seguradora e exigir
     // "≥ 2 Seguradoras" tem que contar o que sobrou do recorte, não o total original.
