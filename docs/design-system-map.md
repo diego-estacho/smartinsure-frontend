@@ -118,6 +118,8 @@ em forma e registre aqui.
 | indicador / KPI (rótulo + valor tabular) | `SiMetric` (`label`, `value`, `hint`; `empty` = traço "—" honesto quando ainda não há fonte de dado) |
 | "voltar" da tela de detalhe (seta + breadcrumb) | `SiPageBack` (`to`, `parent-label`, `current`) — a seta volta no histórico, o breadcrumb leva à rota-pai; padrão reutilizável (ADR-022) |
 | estado de listagem sem dados (vazio de primeiro uso, vazio por filtro, erro, vazio de sucesso) | `SiEmptyState` (`icon`, `title`, `text?`, `tone?: 'neutral' \| 'danger' \| 'success'`; slot default para a ação — "Nova oferta", "Limpar filtros", "Tentar novamente") — ADR-022, extraído do markup solto de `cotacoes/index.vue` |
+| ramo de seguro garantia (categoria) em chip | `ModalityMapBranchChips` (`branches`: nome estável do contrato — `Public`/`Private`) — escreve o ramo **por extenso** via `getSuretyBranchView`; chip `tonal` neutro porque é categoria, não status. Sigla ("Pú"/"Pr") e contador são proibidos: foram o motivo de a matriz do Mapa ser descartada (RN-109) |
+| "quem oferta o quê" dentro da linha expandida (razão social + ramos aceitos) | `ModalityMapOfferPanel` (`insurers: MapInsurer[]`) — só as Seguradoras que **ofertam** viram linha; nenhuma ofertante mostra a frase honesta, nunca linha vazia nem traço. Seguradora pela razão social (a sigla fica no resumo da linha fechada, onde falta espaço) — RN-109 |
 
 ## Voz (do README do DS)
 

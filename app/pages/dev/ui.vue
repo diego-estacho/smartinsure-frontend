@@ -4,6 +4,7 @@
  * de produção — ver nuxt.config.ts). Consumidor vivo que valida os wrappers `Si` e serve
  * de documentação/onboarding. Componente novo entra aqui.
  */
+import type { MapInsurer } from '~/composables/useModalityMap'
 import { required, email, cpfCnpj } from '~/lib/rules'
 
 useHead({ title: 'SmartInsure · Vitrine UI' })
@@ -37,6 +38,33 @@ const stepperSteps = [
   { label: 'Coberturas', description: 'Limites e franquia' },
   { label: 'Revisão', description: 'Confirmar proposta' },
   { label: 'Emissão' },
+]
+
+// Mapa de Modalidades (RN-109). Os ramos vêm pelo NOME ESTÁVEL do contrato (`Public`/`Private`) —
+// quem traduz para "Setor Público"/"Setor Privado" é o próprio componente. O terceiro item é um ramo
+// que NÃO existe no contrato: a vitrine existe também para mostrar que ramo desconhecido aparece cru
+// e em tom de aviso, em vez de quebrar a tela.
+const branchesSample = ['Public', 'Private', 'Fluvial']
+
+// `count`/`origins` fazem parte do contrato de `MapInsurer` mas não são lidos pelo painel (ele mostra
+// razão social + ramos aceitos): entram só para o dado da vitrine ser o do contrato, não um recorte.
+const offerPanelInsurers: MapInsurer[] = [
+  {
+    insurerId: '01990000-0000-7000-8000-0000000a1fa0',
+    insurerName: 'Alfa Seguros S.A.',
+    insurerTradeName: 'Alfa',
+    count: 2,
+    origins: ['Garantia de Licitação', 'Garantia de Execução'],
+    acceptedBranches: ['Public', 'Private'],
+  },
+  {
+    insurerId: '01990000-0000-7000-8000-0000000be7a0',
+    insurerName: 'Beta Companhia de Seguros',
+    insurerTradeName: 'Beta',
+    count: 1,
+    origins: ['Garantia Privada'],
+    acceptedBranches: ['Private'],
+  },
 ]
 
 const options = ['Cliente', 'Corretora', 'Seguradora']
@@ -437,6 +465,19 @@ const items = [
               />
             </VCol>
           </VRow>
+        </VCardText>
+      </SiCard>
+
+      <!-- ModalityMapBranchChips · ModalityMapOfferPanel — peças do Mapa de Modalidades (RN-109):
+           o ramo escrito POR EXTENSO em chip (nunca sigla nem contador — foi por isso que a matriz
+           anterior caiu) e o painel que abre na linha dizendo quem oferta e em qual ramo. Painel sem
+           nenhuma ofertante mostra a frase honesta, não uma lista vazia. -->
+      <SiCard class="mb-6">
+        <VCardTitle>ModalityMapBranchChips · ModalityMapOfferPanel</VCardTitle>
+        <VCardText class="d-flex flex-column" style="gap: var(--si-space-4)">
+          <ModalityMapBranchChips :branches="branchesSample" />
+          <ModalityMapOfferPanel :insurers="offerPanelInsurers" />
+          <ModalityMapOfferPanel :insurers="[]" />
         </VCardText>
       </SiCard>
     </VContainer>
