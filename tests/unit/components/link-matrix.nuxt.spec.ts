@@ -181,4 +181,32 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
     const origem = wrapper.find('.si-link-matrix__origin')
     expect(origem.attributes('title')).toBe('Multas e penalidades')
   })
+
+  it('mostra só o eixo livre: a coluna do eixo agrupado sai, porque o cabeçalho de grupo já a informa', async () => {
+    forceDesktopViewport()
+    const wrapper = await mountSuspended(LinkMatrix, {
+      props: { links, totalLinks: 2, filtered: false },
+    })
+
+    // Agrupado por Seguradora (padrão): sobra a coluna de Modalidade; a de Seguradora sai.
+    const cabecalho = () => wrapper.find('.si-link-matrix__head').text()
+    expect(cabecalho()).toContain('Modalidade importada')
+    expect(cabecalho()).not.toContain('Seguradora')
+
+    // A Seguradora continua visível — no cabeçalho de grupo, e por RAZÃO SOCIAL (a sigla vive nos
+    // chips da linha do catálogo; misturar as duas nomearia a mesma Seguradora de dois jeitos).
+    const grupos = wrapper.findAll('.si-link-matrix__group-header').map(g => g.text())
+    expect(grupos.some(texto => texto.includes('AXA Seguros S.A.'))).toBe(true)
+
+    await wrapper.find('[data-test="group-by-modality"]').trigger('click')
+
+    // Agrupado por Modalidade: inverte — sobra a coluna de Seguradora, some a de Modalidade.
+    expect(cabecalho()).toContain('Seguradora')
+    expect(cabecalho()).not.toContain('Modalidade importada')
+
+    // E a célula traz a razão social, não a sigla.
+    const celulas = wrapper.findAll('.si-link-matrix__cell').map(c => c.text())
+    expect(celulas).toContain('AXA Seguros S.A.')
+    expect(celulas).not.toContain('AXA')
+  })
 })

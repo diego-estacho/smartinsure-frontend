@@ -63,19 +63,19 @@ const emptyText = computed(() =>
     : 'Esta cobertura ainda não tem vínculos — ela não é oferecida na cotação até que uma cobertura importada ativa seja vinculada.',
 )
 
-const colALabel = computed(() => (groupAxis.value === 'insurer' ? 'Modalidade importada' : 'Seguradora'))
-const colBLabel = computed(() => (groupAxis.value === 'insurer' ? 'Seguradora' : 'Modalidade importada'))
+/**
+ * A sub-tabela mostra só o EIXO LIVRE — o que não está sendo agrupado. Agrupando por Seguradora, a
+ * coluna Seguradora repetiria, linha a linha, o que o cabeçalho de grupo (sticky) já diz; o mesmo
+ * vale para Modalidade no outro agrupamento. O espaço liberado vai para o nome de origem, que é a
+ * informação que resolve dúvida de mapeamento.
+ */
+const freeAxisLabel = computed(() => (groupAxis.value === 'insurer' ? 'Modalidade importada' : 'Seguradora'))
 
-function insurerLabel(link: LinkedCoverageItem): string {
-  return link.insurerTradeName ?? link.insurerName
-}
-
-function colAValue(link: LinkedCoverageItem): string {
-  return groupAxis.value === 'insurer' ? link.modalityName : insurerLabel(link)
-}
-
-function colBValue(link: LinkedCoverageItem): string {
-  return groupAxis.value === 'insurer' ? insurerLabel(link) : link.modalityName
+function freeAxisValue(link: LinkedCoverageItem): string {
+  // Razão social, a mesma forma do cabeçalho de grupo — a sigla (nome fantasia) fica nos chips da
+  // linha do catálogo, onde o desenho a pede; misturar as duas nomeia a mesma Seguradora de dois
+  // jeitos na mesma tela.
+  return groupAxis.value === 'insurer' ? link.modalityName : link.insurerName
 }
 
 type LinkGroup = {
@@ -157,8 +157,7 @@ const groups = computed<LinkGroup[]>(() => {
         class="si-link-matrix__table"
       >
         <div class="si-link-matrix__head">
-          <span>{{ colALabel }}</span>
-          <span>{{ colBLabel }}</span>
+          <span>{{ freeAxisLabel }}</span>
           <span>Nome de origem</span>
           <span>Situação</span>
           <span />
@@ -186,8 +185,7 @@ const groups = computed<LinkGroup[]>(() => {
               :key="link.importedCoverageId"
               class="si-link-matrix__row"
             >
-              <span class="si-link-matrix__cell">{{ colAValue(link) }}</span>
-              <span class="si-link-matrix__cell">{{ colBValue(link) }}</span>
+              <span class="si-link-matrix__cell">{{ freeAxisValue(link) }}</span>
               <SiChip
                 size="small"
                 variant="tonal"
@@ -248,7 +246,7 @@ const groups = computed<LinkGroup[]>(() => {
             class="si-link-matrix__stacked-item"
           >
             <div class="si-link-matrix__stacked-line">
-              <span class="si-link-matrix__cell">{{ colAValue(link) }}</span>
+              <span class="si-link-matrix__cell">{{ freeAxisValue(link) }}</span>
               <SiChip
                 size="small"
                 :color="getImportedCoverageLinkStatusView(link.status).color"
@@ -335,10 +333,11 @@ const groups = computed<LinkGroup[]>(() => {
 .si-link-matrix__head,
 .si-link-matrix__row {
   display: grid;
-  /* O nome de origem é a informação que resolve dúvida de mapeamento — os 190px do desenho foram
+  /* Quatro colunas, não cinco: a do eixo agrupado sai (o cabeçalho de grupo já a informa).
+   * O nome de origem é a informação que resolve dúvida de mapeamento — os 190px do desenho foram
    * medidos com "Multas e penalidades" e cortam nomes reais como "Adicional de multas e
-   * penalidades". Vira piso, não teto: a coluna cresce com o espaço livre do painel. */
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(190px, 1.2fr) 92px 112px;
+   * penalidades". Vira piso, não teto: a coluna herda o espaço da coluna que saiu. */
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 1.4fr) 92px 112px;
   align-items: center;
   gap: var(--si-space-4);
   padding-inline: var(--si-space-5);
