@@ -1,0 +1,51 @@
+// @vitest-environment nuxt
+import { describe, expect, it } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import OfferPanel from '~/components/modalityMap/OfferPanel.vue'
+import type { MapInsurer } from '~/composables/useModalityMap'
+
+const insurers: MapInsurer[] = [
+  {
+    insurerId: '1',
+    insurerName: 'Essor Seguros S.A.',
+    insurerTradeName: 'Essor',
+    count: 2,
+    origins: ['Performance'],
+    acceptedBranches: ['Private', 'Public'],
+  },
+] as MapInsurer[]
+
+describe('RN-109 — painel de ofertas do Mapa de Modalidades', () => {
+  it('lista a Seguradora pelo nome completo, nunca pela sigla', async () => {
+    const wrapper = await mountSuspended(OfferPanel, { props: { insurers } })
+
+    expect(wrapper.text()).toContain('Essor Seguros S.A.')
+    expect(wrapper.text()).not.toContain('>Essor<')
+  })
+
+  it('escreve os ramos aceitos por extenso, sem sigla nem contador', async () => {
+    const wrapper = await mountSuspended(OfferPanel, { props: { insurers } })
+    const text = wrapper.text()
+
+    expect(text).toContain('Setor Privado')
+    expect(text).toContain('Setor Público')
+    // Boundary com `\b` puro trata "ú" como não-palavra (classe `\w` do JS não cobre acentuado) e
+    // por isso `\bPú\b` casaria dentro do próprio "Público" — falso positivo. `\p{L}` reconhece
+    // letra acentuada como letra, então a sigla só casa quando é um token isolado.
+    expect(text).not.toMatch(/(?<!\p{L})P[úr](?!\p{L})/u)
+  })
+
+  it('explica a ausência em vez de listar Seguradora vazia', async () => {
+    const wrapper = await mountSuspended(OfferPanel, { props: { insurers: [] } })
+
+    expect(wrapper.text()).toContain('Nenhuma Seguradora oferta esta Modalidade hoje.')
+  })
+
+  it('mantém a frase que explica a origem do dado', async () => {
+    const wrapper = await mountSuspended(OfferPanel, { props: { insurers } })
+
+    expect(wrapper.text()).toContain(
+      'Os ramos aceitos vêm das Modalidades Importadas Ativas e não Ignoradas de cada Seguradora.',
+    )
+  })
+})
