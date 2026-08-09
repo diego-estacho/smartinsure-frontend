@@ -80,7 +80,7 @@ export function filterModalities(
   })
 }
 
-export function collectInsurerOptions(entries: ModalityMapEntry[]) {
+export function collectOfferingInsurerOptions(entries: ModalityMapEntry[]) {
   const options = entries.flatMap(entry => entry.insurers.map(insurer => ({
     title: insurer.insurerName,
     value: insurer.insurerId,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildOffersCsv,
-  collectInsurerOptions,
+  collectOfferingInsurerOptions,
   filterModalities,
   type ModalityMapCriteria,
 } from '~/composables/useModalityMapCuration'
@@ -128,7 +128,7 @@ describe('RN-109 — recorte do Mapa de Modalidades', () => {
   })
 
   it('coleta as Seguradoras ofertantes como opções ordenadas, sem repetir', () => {
-    expect(collectInsurerOptions([execucao, execucao])).toEqual([
+    expect(collectOfferingInsurerOptions([execucao, execucao])).toEqual([
       { title: 'Essor Seguros S.A.', value: essor },
       { title: 'Excelsior Seguros S.A.', value: excelsior },
     ])
