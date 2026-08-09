@@ -1,6 +1,7 @@
 // @vitest-environment nuxt
 import { describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { nextTick } from 'vue'
 import ModalityTable from '~/components/modalityMap/ModalityTable.vue'
 import type { ModalityMapEntry } from '~/composables/useModalityMap'
 
@@ -75,8 +76,12 @@ describe('RN-109 — listagem do Mapa de Modalidades', () => {
       props: { modalities, totalInsurers: 7 },
     })
 
+    // Expande a única linha ('aaaa') da lista A. Ambiente de teste nasce em viewport mobile
+    // (< breakpoint `lg`), então o card com `data-test="mobile-toggle"` é o alvo estável — mesmo
+    // elemento cujo `aria-expanded` a implementação deriva de `isRowExpanded`.
     await wrapper.find('[data-test="toggle-all"]').trigger('click')
-    expect(wrapper.text()).toContain('Recolher todas')
+    await nextTick()
+    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('true')
 
     const otherPage: ModalityMapEntry[] = [
       {
@@ -89,12 +94,17 @@ describe('RN-109 — listagem do Mapa de Modalidades', () => {
       },
     ] as ModalityMapEntry[]
 
+    // Troca para a lista B (id diferente) — se a poda funcionar, 'aaaa' sai de expandedIds aqui.
     await wrapper.setProps({ modalities: otherPage, totalInsurers: 7 })
+    await nextTick()
 
-    // O id expandido antigo ('aaaa') não pertence à nova lista: o botão volta a "Expandir todas"
-    // porque `allExpanded` não encontra mais nenhum id podado marcado como aberto.
-    expect(wrapper.text()).toContain('Expandir todas')
-    expect(wrapper.text()).not.toContain('Recolher todas')
+    // Fecha o ciclo voltando para a lista A. Sem a poda, 'aaaa' teria sobrevivido escondido em
+    // expandedIds (a troca para B nunca o teria removido) e a linha voltaria marcada como
+    // expandida só por reaparecer na lista — a asserção abaixo não passaria nesse cenário.
+    await wrapper.setProps({ modalities, totalInsurers: 7 })
+    await nextTick()
+
+    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
   })
 
   it('cai na razão social quando a Seguradora não tem sigla', async () => {
