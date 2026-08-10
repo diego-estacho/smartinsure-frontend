@@ -80,6 +80,125 @@ export function filterModalities(
   })
 }
 
+/**
+ * Modelo de linha único da tabela do Mapa de Modalidades (RN-109). A mecânica da tabela — cabeçalho,
+ * linha expansível, painel com filhos — é a MESMA nos dois modos de agrupamento; só a projeção
+ * muda. `toModalityRows` é o modo hoje existente (uma linha por Modalidade); `toInsurerRows` é a
+ * INVERSÃO desse índice (uma linha por Seguradora), acumulando as Modalidades que ela oferta.
+ */
+export type MapRowChild = {
+  id: string
+  name: string
+  branches: string[]
+}
+
+export type MapRow = {
+  id: string
+  title: string
+  status: string | null
+  branches: string[]
+  summary: string
+  hint: string
+  children: MapRowChild[]
+}
+
+const MAX_INSURER_HINT = 3
+const MAX_MODALITY_HINT = 2
+
+/** Resumo em siglas da linha fechada — só espaço para sigla, não para razão social. */
+function insurersHint(insurers: MapInsurer[]): string {
+  if (!insurers.length) return 'Nenhuma seguradora oferta'
+
+  const labels = insurers.map(insurer => insurer.insurerTradeName ?? insurer.insurerName)
+  return joinWithOverflow(labels, MAX_INSURER_HINT)
+}
+
+/** Resumo por nome de Modalidade — o modo Seguradora não tem sigla própria para mostrar. */
+function modalitiesHint(names: string[]): string {
+  return joinWithOverflow(names, MAX_MODALITY_HINT)
+}
+
+function joinWithOverflow(labels: string[], max: number): string {
+  const shown = labels.slice(0, max).join(', ')
+  const extra = labels.length - max
+
+  return extra > 0 ? `${shown} +${extra}` : shown
+}
+
+function modalitiesSummary(count: number): string {
+  return count === 1 ? '1 modalidade ofertada' : `${count} modalidades ofertadas`
+}
+
+/** Modo Modalidade: uma linha por Modalidade, filhos são as Seguradoras que a ofertam. */
+export function toModalityRows(entries: ModalityMapEntry[], totalInsurers: number): MapRow[] {
+  return entries.map(entry => ({
+    id: entry.modalityId,
+    title: entry.name,
+    status: entry.status,
+    branches: entry.branches,
+    summary: `${entry.insurers.length} de ${totalInsurers} seguradoras`,
+    hint: insurersHint(entry.insurers),
+    children: entry.insurers.map(insurer => ({
+      id: insurer.insurerId,
+      name: insurer.insurerName,
+      branches: insurer.acceptedBranches,
+    })),
+  }))
+}
+
+type InsurerAccumulator = {
+  insurerId: string
+  insurerName: string
+  branches: Set<string>
+  children: MapRowChild[]
+}
+
+/**
+ * Modo Seguradora: INVERSÃO do índice acima — percorre as Modalidades e acumula por Seguradora.
+ * Seguradora sem nenhuma oferta no recorte não aparece (o loop só cria acumulador ao encontrar
+ * uma oferta dela). `branches` une os ramos aceitos em todas as Modalidades do recorte, ordenados
+ * pelo nome estável — nunca pela ordem de inserção no Set, que seguiria a ordem de chegada.
+ */
+export function toInsurerRows(entries: ModalityMapEntry[], insurerId: string | null): MapRow[] {
+  const byInsurer = new Map<string, InsurerAccumulator>()
+
+  for (const entry of entries) {
+    for (const insurer of entry.insurers) {
+      if (insurerId && insurer.insurerId !== insurerId) continue
+
+      let accumulator = byInsurer.get(insurer.insurerId)
+      if (!accumulator) {
+        accumulator = {
+          insurerId: insurer.insurerId,
+          insurerName: insurer.insurerName,
+          branches: new Set(),
+          children: [],
+        }
+        byInsurer.set(insurer.insurerId, accumulator)
+      }
+
+      insurer.acceptedBranches.forEach(branch => accumulator!.branches.add(branch))
+      accumulator.children.push({
+        id: entry.modalityId,
+        name: entry.name,
+        branches: insurer.acceptedBranches,
+      })
+    }
+  }
+
+  return [...byInsurer.values()]
+    .sort((a, b) => a.insurerName.localeCompare(b.insurerName, 'pt-BR'))
+    .map(accumulator => ({
+      id: accumulator.insurerId,
+      title: accumulator.insurerName,
+      status: null,
+      branches: [...accumulator.branches].sort((a, b) => a.localeCompare(b)),
+      summary: modalitiesSummary(accumulator.children.length),
+      hint: modalitiesHint(accumulator.children.map(child => child.name)),
+      children: accumulator.children,
+    }))
+}
+
 export function collectOfferingInsurerOptions(entries: ModalityMapEntry[]) {
   const options = entries.flatMap(entry => entry.insurers.map(insurer => ({
     title: insurer.insurerName,
