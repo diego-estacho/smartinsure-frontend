@@ -12,8 +12,8 @@
  *
  * Desktop: cabeçalho de grupo sticky + corpo com `max-block-size: 380px` e scroll interno — é o
  * que segura ~50 vínculos sem estourar a página. Mobile (`useDisplay().mobile`, ADR-017): sem
- * limite de altura, o card cresce; sem scroll interno; só os BOTÕES de troca de agrupamento
- * (`.si-link-matrix__group-toggle`) são desktop-only — no mobile eles ficariam abaixo do alvo de
+ * limite de altura, o card cresce; sem scroll interno; só o `SiSegmentedControl` de troca de
+ * agrupamento é desktop-only — no mobile ele ficaria abaixo do alvo de
  * toque mínimo de 44px, então a matriz só é exibida já agrupada por Seguradora (o padrão). O
  * resumo (`panelSummary`, "X de N vínculos") continua visível nos dois caminhos (Important 3,
  * code review final): é o único sinal de que existem vínculos escondidos pelo filtro quando a
@@ -130,17 +130,16 @@ const groups = computed<LinkGroup[]>(() => {
 
 <template>
   <div class="si-link-matrix">
-    <!-- O resumo (Important 3) fica visível nos dois caminhos — só os BOTÕES de agrupamento são
-         desktop-only (ADR-017): no mobile eles ficariam abaixo do alvo de toque mínimo de 44px;
-         a matriz mobile já vem agrupada por Seguradora (o padrão), só a troca de eixo não está
-         disponível lá. -->
+    <!-- O resumo (Important 3) fica visível nos dois caminhos — só o `SiSegmentedControl` de
+         agrupamento é desktop-only (ADR-017): no mobile ele ficaria abaixo do alvo de toque mínimo
+         de 44px; a matriz mobile já vem agrupada por Seguradora (o padrão), só a troca de eixo não
+         está disponível lá. -->
     <div class="si-link-matrix__bar">
       <span class="si-link-matrix__summary">{{ panelSummary }}</span>
 
       <SiSegmentedControl
         v-if="!mobile"
         v-model="groupAxisModel"
-        class="si-link-matrix__group-toggle"
         aria-label="Agrupar vínculos por"
         :options="groupOptions"
       />

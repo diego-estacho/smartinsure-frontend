@@ -129,8 +129,8 @@ async function gotoMap(page: Page) {
 }
 
 /**
- * Uma linha de dados da tabela — nunca a `<tr>` do painel expandido
- * (`si-modality-table__expanded-row`, sem a classe `v-data-table__tr`). `getByRole('row', { name })`
+ * Uma linha de dados da tabela — nunca uma `<tr>` do painel expandido (`si-offer-panel__row` e
+ * irmãs, todas sem a classe `v-data-table__tr`). `getByRole('row', { name })`
  * sozinho pega as duas quando o painel aberto também contém o termo buscado.
  */
 function dataRow(page: Page, name: string | RegExp) {
