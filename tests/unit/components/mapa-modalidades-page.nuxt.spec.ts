@@ -136,6 +136,51 @@ function makeModality(i: number): ModalityMapEntry {
 
 const twelveModalities = Array.from({ length: 12 }, (_, i) => makeModality(i + 1))
 
+// Doze Modalidades, cada uma com a SUA Seguradora: no modo Seguradora esta base também rende 12
+// linhas. É o que permite provar a volta à página 1 DENTRO da lista do modo Seguradora — com todas
+// ofertadas pela mesma Excelsior, o modo Seguradora teria 1 linha só e a página 1 seria inevitável.
+function makeModalityWithOwnInsurer(i: number): ModalityMapEntry {
+  const suffix = String(i).padStart(2, '0')
+
+  return {
+    modalityId: `mod-own-${suffix}`,
+    name: `Modalidade ${suffix}`,
+    status: 'Active',
+    offered: true,
+    branches: ['Private'],
+    insurers: [{
+      insurerId: `ins-${suffix}`,
+      insurerName: `Seguradora ${suffix}`,
+      insurerTradeName: `S${suffix}`,
+      count: 1,
+      origins: ['Performance Bond'],
+      acceptedBranches: ['Private'],
+    }],
+  } as ModalityMapEntry
+}
+
+const twelvePairs = Array.from({ length: 12 }, (_, i) => makeModalityWithOwnInsurer(i + 1))
+
+// Modalidade e Seguradora com o MESMO id. Em produção são GUIDs de tabelas diferentes e não
+// colidem, mas é exatamente neste cenário que a poda de `expandedIds` do `ModalityTable` — que só
+// descarta id AUSENTE da lista nova — deixaria a linha aberta sobreviver à troca de modo. Serve
+// para provar que o recolhimento é garantido pela PÁGINA, e não pela sorte dos identificadores.
+const colliding = {
+  modalityId: 'id-colidente',
+  name: 'Garantia Colidente',
+  status: 'Active',
+  offered: true,
+  branches: ['Public'],
+  insurers: [{
+    insurerId: 'id-colidente',
+    insurerName: 'Seguradora Colidente',
+    insurerTradeName: 'COL',
+    count: 1,
+    origins: ['Performance Bond'],
+    acceptedBranches: ['Public'],
+  }],
+} as ModalityMapEntry
+
 function mapOf(modalities: ModalityMapEntry[], pending: PendingImportedModality[] = []): ModalityMapResponse {
   return { modalities, pending, totalActiveInsurers: 7 } as ModalityMapResponse
 }
@@ -529,7 +574,7 @@ describe('RN-109 — o cabeçalho é somente leitura: Atualizar e Exportar, sem 
     expect(document.body.textContent).toContain('Mapa de Modalidades atualizado.')
   })
 
-  it('repassa o total de Seguradoras Ativas como number, mesmo vindo string do contrato', async () => {
+  it('leva o total de Seguradoras Ativas até a projeção da linha, mesmo vindo string do contrato', async () => {
     mockSession()
     // O gerador de types tipa inteiro como `number | string`, e o BFF pode entregar a string.
     registerEndpoint('/api/modality-map', {
@@ -540,9 +585,11 @@ describe('RN-109 — o cabeçalho é somente leitura: Atualizar e Exportar, sem 
     const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
     await flushAll()
 
-    // Sem a conversão explícita, a prop chegaria como '7' (string) e o `:total-insurers` do
-    // `ModalityTable` mentiria o tipo declarado — a asserção é estrita de propósito.
-    expect(wrapper.findComponent(ModalityTable).props('totalInsurers')).toBe(7)
+    // A tabela não recebe mais o total: quem o consome é `toModalityRows`, que o costura no
+    // `summary` da linha. Esquecer de repassá-lo produziria "1 de undefined seguradoras" aqui.
+    // O tipo (`number`, nunca `number | string`) é gate de `pnpm typecheck`: `toModalityRows`
+    // declara `totalInsurers: number`, então passar o campo cru do contrato não compila.
+    expect(wrapper.findComponent(ModalityTable).props('rows')[0]!.summary).toBe('1 de 7 seguradoras')
   })
 })
 
@@ -714,6 +761,296 @@ describe('RN-109 — a faixa de Nº de seguradoras aceita zero (que é falsy em 
     // A faixa 0..0 deixa só a Modalidade sem nenhuma Seguradora ofertante.
     expect(wrapper.text()).toContain('Garantia Judicial')
     expect(wrapper.text()).not.toContain('Garantia de Execução')
+  })
+})
+
+/**
+ * O ambiente de teste nasce em `innerWidth: 1024` — abaixo do breakpoint `lg` (1280) do Vuetify,
+ * ou seja, `useDisplay().mobile` é `true` e o `ModalityTable` renderiza os CARDS. É por isso que o
+ * alvo de expansão abaixo é `[data-test="mobile-toggle"]`, cujo `aria-expanded` a implementação
+ * deriva de `isRowExpanded` (mesma nota de `modality-table.nuxt.spec.ts`).
+ */
+describe('RN-109 — "Agrupar por" projeta a MESMA base filtrada em dois eixos', () => {
+  const groupOption = (
+    wrapper: { find: (s: string) => { attributes: (a: string) => string | undefined } },
+    mode: 'modality' | 'insurer',
+  ) => wrapper.find(`[data-test="group-by-${mode}"]`)
+
+  it('o controle existe no card de filtros e nasce em "Modalidade"', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.find('.si-modality-map__filters').text()).toContain('Agrupar por')
+    expect(wrapper.find('[role="radiogroup"]').attributes('aria-label')).toBe('Agrupar por')
+    // Padrão é Modalidade: o `aria-checked` é o que o leitor de tela anuncia, não a classe visual.
+    expect(groupOption(wrapper, 'modality').attributes('aria-checked')).toBe('true')
+    expect(groupOption(wrapper, 'insurer').attributes('aria-checked')).toBe('false')
+    expect(wrapper.findComponent(ModalityTable).props('groupBy')).toBe('modality')
+  })
+
+  it('trocar para "Seguradora" inverte o índice: as linhas viram Seguradoras', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    // Modo Modalidade: uma linha por Modalidade, inclusive a que ninguém oferta.
+    expect(wrapper.findComponent(ModalityTable).props('rows').map(row => row.title))
+      .toEqual(['Garantia de Execução', 'Garantia Judicial', 'Garantia Aduaneira'])
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // Modo Seguradora: uma linha por Seguradora ofertante, em ordem alfabética. Garantia Judicial
+    // não tem Seguradora e simplesmente não produz linha nenhuma aqui.
+    expect(wrapper.findComponent(ModalityTable).props('groupBy')).toBe('insurer')
+    expect(wrapper.findComponent(ModalityTable).props('rows').map(row => row.title))
+      .toEqual(['Excelsior Seguros S.A.', 'Sombrero Seguros S/A'])
+    expect(groupOption(wrapper, 'insurer').attributes('aria-checked')).toBe('true')
+  })
+
+  it('a ordem é filtrar → projetar → paginar: o filtro de Seguradora deixa só aquela linha', async () => {
+    mockSession()
+    mockMap(mapOf([fiancaLocaticia, execucao]))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      branch: null,
+      status: null,
+      minInsurers: null,
+      maxInsurers: null,
+    })
+    await flushAll()
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // Fiança Locatícia sobrevive ao recorte e é ofertada por Excelsior E Sombrero. Projetar SEM
+    // levar o `insurerId` do drawer traria as duas linhas — o filtro pedia uma.
+    expect(wrapper.findComponent(ModalityTable).props('rows').map(row => row.title))
+      .toEqual(['Sombrero Seguros S/A'])
+    // ...e essa linha lista a Modalidade que sobreviveu, não a que o filtro excluiu.
+    expect(wrapper.findComponent(ModalityTable).props('rows')[0]!.children.map(child => child.name))
+      .toEqual(['Fiança Locatícia'])
+  })
+
+  it('o rodapé conta SEGURADORAS no modo Seguradora', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Exibindo 1–3 de 3')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // Três Modalidades, duas Seguradoras ofertantes: um rodapé preso a `filteredModalities`
+    // continuaria dizendo "de 3" enquanto a lista mostra 2 linhas.
+    expect(wrapper.text()).toContain('Exibindo 1–2 de 2')
+    expect(wrapper.text()).not.toContain('Exibindo 1–3 de 3')
+  })
+
+  it('"Exportar" e o CSV não mudam com o modo — o grão da oferta independe do agrupamento', async () => {
+    mockSession()
+    mockMap(mapOf([execucao, judicial]))
+    const captured: { blob: Blob | null } = { blob: null }
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      captured.blob = blob as Blob
+      return 'blob:mock'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await findButton(wrapper, 'Exportar')!.trigger('click')
+    const modalityCsv = await captured.blob!.text()
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // Garantia Judicial não vira linha no modo Seguradora, mas o CSV é do grão da OFERTA sobre o
+    // conjunto filtrado de Modalidades: byte a byte, o mesmo arquivo.
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeUndefined()
+    await findButton(wrapper, 'Exportar')!.trigger('click')
+    expect(await captured.blob!.text()).toBe(modalityCsv)
+  })
+})
+
+describe('RN-109 — trocar o modo recolhe as linhas abertas e volta para a página 1', () => {
+  it('recolhe a linha aberta ao trocar de modo', async () => {
+    mockSession()
+    mockMap(mapOf([execucao]))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('[data-test="mobile-toggle"]').trigger('click')
+    await flushAll()
+    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('true')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('recolhe MESMO quando o id da Modalidade e o da Seguradora coincidem', async () => {
+    mockSession()
+    mockMap(mapOf([colliding]))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('[data-test="mobile-toggle"]').trigger('click')
+    await flushAll()
+    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('true')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // A poda de `expandedIds` do `ModalityTable` só remove id AUSENTE da lista nova: aqui o id
+    // sobrevive à troca, e a linha voltaria ABERTA se a página delegasse o recolhimento a ela.
+    expect(wrapper.findComponent(ModalityTable).props('rows')[0]!.title).toBe('Seguradora Colidente')
+    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('volta para a página 1 dentro da lista do modo novo', async () => {
+    mockSession()
+    mockMap(mapOf(twelvePairs))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.findComponent(SiPagination).vm.$emit('update:page', 2)
+    await flushAll()
+    expect(wrapper.text()).toContain('Exibindo 11–12 de 12')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // As 12 Seguradoras também dariam 2 páginas: sem o reset, o rodapé continuaria em 11–12.
+    expect(wrapper.text()).toContain('Exibindo 1–10 de 12')
+    expect(wrapper.findComponent(ModalityTable).props('rows')[0]!.title).toBe('Seguradora 01')
+  })
+
+  it('preserva busca, filtros avançados e aba', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    const tabOf = (label: string) =>
+      wrapper.findAll('[role="tab"]').find(tab => tab.text().includes(label))!
+
+    await tabOf('Inativas').trigger('click')
+    await wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]').setValue('Garantia')
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      branch: null,
+      status: null,
+      minInsurers: null,
+      maxInsurers: null,
+    })
+    await flushAll()
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // O modo mudou de fato...
+    expect(wrapper.findComponent(ModalityTable).props('groupBy')).toBe('insurer')
+    // ...e NADA do recorte foi junto: a busca segue escrita, o filtro do drawer segue contado no
+    // badge e virando chip, e a aba continua em "Inativas".
+    expect((wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]').element as HTMLInputElement).value)
+      .toBe('Garantia')
+    expect(findButton(wrapper, 'Filtros avançados')!.text()).toContain('1')
+    expect(wrapper.find('[data-test="clear-chip-filters"]').exists()).toBe(true)
+    expect(tabOf('Inativas').attributes('aria-selected')).toBe('true')
+    expect(tabOf('Todas').attributes('aria-selected')).toBe('false')
+    // O recorte inteiro continua valendo: sobra só a Sombrero, que oferta a única Inativa.
+    expect(wrapper.findComponent(ModalityTable).props('rows').map(row => row.title))
+      .toEqual(['Sombrero Seguros S/A'])
+  })
+})
+
+describe('RN-109 — o vazio por filtro troca o título por modo; o de primeiro uso, nunca', () => {
+  it('modo Seguradora: "Nenhuma seguradora encontrada"; modo Modalidade: "Nenhuma Modalidade encontrada"', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]').setValue('zzz-nao-existe')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Nenhuma Modalidade encontrada')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Nenhuma seguradora encontrada')
+    expect(wrapper.text()).not.toContain('Nenhuma Modalidade encontrada')
+    // Só o TÍTULO muda: o corpo segue citando o termo buscado, igual nos dois modos.
+    expect(wrapper.text()).toContain('zzz-nao-existe')
+  })
+
+  it('modo Seguradora com recorte que sobra Modalidade mas nenhuma Seguradora: cai no vazio por filtro', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    // Faixa 0..0 deixa Garantia Judicial (nenhuma Seguradora ofertante) no recorte de Modalidades
+    // — e, portanto, ZERO linhas no modo Seguradora. O vazio tem de seguir a lista do modo ativo,
+    // não `filteredModalities`, senão a tela mostraria uma listagem vazia sem explicar por quê.
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: null,
+      branch: null,
+      status: null,
+      minInsurers: 0,
+      maxInsurers: 0,
+    })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Nenhuma seguradora encontrada')
+  })
+
+  it('o vazio de PRIMEIRO USO fala de Modalidades Importadas mesmo no modo Seguradora', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // O mapa esvazia com o modo Seguradora já ativo (importação revertida na origem, por exemplo).
+    mockMap(mapOf([]))
+    await findButton(wrapper, 'Atualizar')!.trigger('click')
+    await flushAll()
+
+    // A base é a MESMA nos dois modos, então o primeiro uso não tem por que falar de Seguradora.
+    expect(wrapper.find('[data-test="state-empty-first-use"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Você ainda não tem Modalidades Importadas')
+    expect(wrapper.text()).not.toContain('Nenhuma seguradora encontrada')
   })
 })
 

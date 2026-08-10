@@ -5,6 +5,10 @@
  * Seguradoras ofertantes com os ramos que cada uma aceita. Substitui a matriz cruzada (Seguradoras
  * como colunas), descartada por não caber na tela e por virar um grid de siglas e contadores.
  *
+ * "Agrupar por" oferece os DOIS eixos da mesma pergunta sobre a MESMA base: modo Modalidade (linha =
+ * Modalidade, filhos = Seguradoras ofertantes) e modo Seguradora (a inversão do índice). A projeção
+ * inteira vive em `useModalityMapCuration`; aqui só se escolhe qual delas alimenta a paginação.
+ *
  * Página orquestradora fina (ADR-018): mantém estado de tela, chama os composables de dados e
  * compõe os componentes de domínio. TODO o recorte (busca/filtro/paginação/CSV/opções de filtro)
  * vem pronto de `useModalityMapCuration.ts` e de `~/lib/pagination`. Nenhuma regra de negócio aqui:
@@ -21,7 +25,10 @@ import {
   buildOffersCsv,
   collectOfferingInsurerOptions,
   filterModalities,
+  type MapRow,
   type ModalityMapCriteria,
+  toInsurerRows,
+  toModalityRows,
 } from '~/composables/useModalityMapCuration'
 import { getModalityStatusView, modalityStatuses } from '~/lib/status/modalities'
 import { getSuretyBranchView } from '~/lib/status/suretyBranches'
@@ -50,7 +57,7 @@ const pending = ref<PendingImportedModality[]>([])
 const modalities = ref<ModalityListItem[]>([])
 
 // `totalActiveInsurers` chega do contrato como `number | string` (é assim que o gerador tipa
-// inteiro). Converte UMA vez, aqui, para que a prop `totalInsurers: number` do `ModalityTable`
+// inteiro). Converte UMA vez, aqui, para que `toModalityRows(entries, totalInsurers: number)`
 // receba o tipo que declara — nunca editar `app/types/gen/api.ts` para "arrumar" isso.
 const totalActiveInsurers = ref(0)
 
@@ -90,6 +97,26 @@ const drawerOpen = ref(false)
 const page = ref(1)
 const pageSize = ref(10)
 
+// Eixo de agrupamento. É estado de VISUALIZAÇÃO, não recorte: não estreita nem alarga a base, só
+// escolhe por qual lado ela é lida. Por isso trocá-lo não toca busca, filtros nem aba.
+type GroupBy = 'modality' | 'insurer'
+
+const groupBy = ref<GroupBy>('modality')
+
+// `SiSegmentedControl` fala `string` genérico (v-model + options.value); este model estreita de
+// volta para o union — mesmo padrão do `LinkMatrix`, que já migrou para o componente de kit.
+const groupByModel = computed<string>({
+  get: () => groupBy.value,
+  set: (value) => {
+    if (value === 'modality' || value === 'insurer') groupBy.value = value
+  },
+})
+
+const groupOptions = [
+  { label: 'Modalidade', value: 'modality', dataTest: 'group-by-modality' },
+  { label: 'Seguradora', value: 'insurer', dataTest: 'group-by-insurer' },
+]
+
 // Tamanho de página do endpoint de Modalidades ao paginar o alvo do Reatribuir.
 const MODALITY_PAGE_SIZE = 100
 
@@ -114,6 +141,20 @@ const tabbedModalities = computed(() => {
 })
 
 const filteredModalities = computed(() => filterModalities(tabbedModalities.value, criteria.value))
+
+/**
+ * FILTRAR → PROJETAR → PAGINAR, nesta ordem. Projetar antes de filtrar faria o modo Seguradora
+ * contar Seguradoras que o recorte já eliminou — e o rodapé mentiria sobre o tamanho da lista.
+ *
+ * No modo Seguradora o `insurerId` do drawer entra na PROJEÇÃO, não no filtro: o filtro recorta
+ * Modalidades (uma Modalidade que a Seguradora oferta sobrevive inteira, com todas as suas ofertas
+ * — é o que o painel e o CSV mostram). Passá-lo aqui é o que faz "filtrei a Excelsior" render UMA
+ * linha no eixo Seguradora, em vez de todas as ofertantes das Modalidades que sobraram.
+ */
+const visibleRows = computed<MapRow[]>(() =>
+  (groupBy.value === 'insurer'
+    ? toInsurerRows(filteredModalities.value, filters.value.insurerId)
+    : toModalityRows(filteredModalities.value, totalActiveInsurers.value)))
 
 // Os badges das abas contam o conjunto NÃO filtrado (o corpo é que mostra o filtrado): o badge
 // existe para dizer quanto há de cada tipo no mapa inteiro — repetir a contagem do corpo o
@@ -190,8 +231,17 @@ const isEmptyFirstUse = computed(() =>
 
 // Vale sempre que o recorte (filtros, busca ou aba) fique vazio — inclusive com o mapa CRU vazio:
 // afirmar "você ainda não tem Modalidades Importadas" com um filtro ativo seria falso.
+//
+// Mede a lista do MODO ATIVO, não `filteredModalities`: no modo Seguradora um recorte pode deixar
+// Modalidades de pé e ainda assim nenhuma Seguradora (ex.: faixa 0..0, que só sobrevive Modalidade
+// sem ofertante). Medir a lista errada mostraria uma listagem vazia sem dizer por quê.
 const isEmptyFiltered = computed(() =>
-  listState.value === 'data' && hasActiveNarrowing.value && filteredModalities.value.length === 0)
+  listState.value === 'data' && hasActiveNarrowing.value && visibleRows.value.length === 0)
+
+// O vazio por filtro nomeia o que a lista NÃO achou — e a lista muda de grão com o modo. Só o
+// título muda: o texto explica o recorte, que é o mesmo nos dois eixos.
+const emptyFilteredTitle = computed(() =>
+  (groupBy.value === 'insurer' ? 'Nenhuma seguradora encontrada' : 'Nenhuma Modalidade encontrada'))
 
 const showFiltersCard = computed(() => listState.value === 'data' && !isEmptyFirstUse.value)
 
@@ -202,7 +252,7 @@ const showFiltersCard = computed(() => listState.value === 'data' && !isEmptyFir
 // há o que exportar.
 const canExport = computed(() => filteredModalities.value.length > 0)
 
-const pageResult = computed(() => paginate(filteredModalities.value, page.value, pageSize.value))
+const pageResult = computed(() => paginate(visibleRows.value, page.value, pageSize.value))
 
 const rangeLabel = computed(() => {
   const { from, to, total } = pageResult.value
@@ -268,6 +318,9 @@ function resetPage() {
 
 watch(tab, resetPage)
 watch(search, resetPage)
+// Trocar o eixo também volta à página 1: a lista nova tem outro tamanho (no modo Seguradora,
+// contam-se Seguradoras), e a página 2 do eixo anterior não corresponde a nada no novo.
+watch(groupBy, resetPage)
 
 function applyFilters(next: ModalityMapFilters) {
   filters.value = next
@@ -593,6 +646,21 @@ async function restore(item: PendingImportedModality) {
             {{ activeFilterCount }}
           </SiChip>
         </SiButton>
+
+        <!-- "Agrupar por" fecha a MESMA linha da busca, à direita (a busca é `flex: 1 1 auto` e
+             empurra o resto para o fim). No mobile a linha inteira vira coluna pela classe
+             modificadora `--mobile`, e o controle cai em linha própria abaixo de "Filtros
+             avançados" — sem `@media` de breakpoint próprio (ADR-017). O rótulo é visível E o
+             `radiogroup` carrega `aria-label`: a div não é elemento rotulável, então `<label>`
+             não o alcançaria. -->
+        <div class="si-modality-map__group">
+          <span class="si-modality-map__group-label">Agrupar por</span>
+          <SiSegmentedControl
+            v-model="groupByModel"
+            aria-label="Agrupar por"
+            :options="groupOptions"
+          />
+        </div>
       </div>
 
       <div
@@ -672,11 +740,11 @@ async function restore(item: PendingImportedModality) {
         </SiButton>
       </SiEmptyState>
 
-      <!-- Vazio — recorte sem resultado (filtro, busca ou aba) -->
+      <!-- Vazio — recorte sem resultado (filtro, busca ou aba). Só o título segue o modo. -->
       <SiEmptyState
         v-else-if="isEmptyFiltered"
         icon="search"
-        title="Nenhuma Modalidade encontrada"
+        :title="emptyFilteredTitle"
         :text="search ? `Nada corresponde a &quot;${search}&quot;. Revise o termo ou remova os filtros aplicados.` : 'Nenhuma Modalidade atende ao recorte atual. Remova algum filtro ou volte para a aba Todas.'"
         data-test="state-empty-filtered"
       >
@@ -691,9 +759,20 @@ async function restore(item: PendingImportedModality) {
 
       <!-- Com dados -->
       <template v-else>
+        <!--
+          `:key="groupBy"` REMONTA a tabela ao trocar o eixo, e é o que garante o recolhimento das
+          linhas abertas. A poda interna de `expandedIds` (o `watch` sobre `rows` do
+          `ModalityTable`) só descarta id AUSENTE da lista nova: ela resolve paginação e aba, onde
+          os ids são do mesmo grão, mas não é garantia aqui — id de Modalidade e id de Seguradora
+          são strings de tabelas diferentes, e uma coincidência entre elas devolveria a linha
+          ABERTA no outro eixo. Remontar não depende de nenhuma hipótese sobre os identificadores;
+          e não há estado a preservar na tabela além da própria expansão, que é o que se quer
+          zerar.
+        -->
         <ModalityMapModalityTable
-          :modalities="pageResult.items"
-          :total-insurers="totalActiveInsurers"
+          :key="groupBy"
+          :rows="pageResult.items"
+          :group-by="groupBy"
           :loading="loading"
           data-test="state-data"
         />
@@ -839,6 +918,22 @@ async function restore(item: PendingImportedModality) {
 .si-modality-map__search {
   flex: 1 1 auto;
   min-width: 280px;
+}
+
+/* Rótulo + controle andam juntos: no desktop fecham a linha da busca; no mobile ocupam a linha
+ * própria que a coluna do `--mobile` cria. O `flex-shrink: 0` evita que o rótulo quebre no meio
+ * quando a busca cresce. */
+.si-modality-map__group {
+  display: flex;
+  align-items: center;
+  gap: var(--si-space-2);
+  flex-shrink: 0;
+}
+
+.si-modality-map__group-label {
+  color: var(--si-cinza);
+  font-size: var(--si-fs-small);
+  white-space: nowrap;
 }
 
 .si-modality-map__chips {
