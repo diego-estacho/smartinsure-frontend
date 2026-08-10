@@ -99,4 +99,15 @@ async function submit() {
   gap: var(--si-space-2);
   margin-top: var(--si-space-4);
 }
+
+/* Alvo de toque ≥ 44px no mobile (ADR-017/WCAG 2.5.5) — `SiDialog` não muda de apresentação por
+ * viewport, então os botões continuam no tamanho default (`SiButton` sem `size` = 36px) a menos
+ * que o mobile ganhe a classe explícita, mesmo padrão de `UnlinkDialog.vue`/`PendingTable.vue`.
+ * 1279.98px alinha ao breakpoint REAL de `useDisplay().mobile` do Vuetify — o caminho mobile desta
+ * tela (via cards do `PendingTable`, que dispara este dialog) passa por ele a partir daí. */
+@media (max-width: 1279.98px) {
+  .si-coverage-link-dialog__actions .v-btn {
+    min-block-size: 44px;
+  }
+}
 </style>

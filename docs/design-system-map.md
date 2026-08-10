@@ -117,6 +117,7 @@ em forma e registre aqui.
 | trilha de etapas (`Stepper.jsx`) | `SiStepper` (`:steps`, `v-model:current`, `orientation`, `clickable`) — componente próprio (o Vuetify não tem primitivo equivalente ao dot-stepper do DS) |
 | indicador / KPI (rótulo + valor tabular) | `SiMetric` (`label`, `value`, `hint`; `empty` = traço "—" honesto quando ainda não há fonte de dado) |
 | "voltar" da tela de detalhe (seta + breadcrumb) | `SiPageBack` (`to`, `parent-label`, `current`) — a seta volta no histórico, o breadcrumb leva à rota-pai; padrão reutilizável (ADR-022) |
+| estado de listagem sem dados (vazio de primeiro uso, vazio por filtro, erro, vazio de sucesso) | `SiEmptyState` (`icon`, `title`, `text?`, `tone?: 'neutral' \| 'danger' \| 'success'`; slot default para a ação — "Nova oferta", "Limpar filtros", "Tentar novamente") — ADR-022, extraído do markup solto de `cotacoes/index.vue` |
 
 ## Voz (do README do DS)
 

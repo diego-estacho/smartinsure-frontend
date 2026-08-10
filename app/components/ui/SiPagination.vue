@@ -14,8 +14,17 @@ const itemsPerPage = defineModel<number>('itemsPerPage', { default: 10 })
 const props = withDefaults(defineProps<{
   total: number
   perPageOptions?: number[]
+  /**
+   * Suprime o resumo "Mostrando N de total resultados" embutido — aditivo, default `false`
+   * preserva o comportamento das 7 telas que já consomem `SiPagination` (corretoras, cotações,
+   * modalidades, perfis, tomadores, usuários, vitrine `/dev/ui`). Só a tela de Coberturas
+   * adicionais liga esta prop: ela já monta o próprio rótulo de faixa ("Exibindo X–Y de Z",
+   * handoff §5) e o resumo embutido duplicava a mesma contagem no rodapé.
+   */
+  hideSummary?: boolean
 }>(), {
   perPageOptions: () => [5, 10, 20, 50],
+  hideSummary: false,
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(props.total / itemsPerPage.value)))
@@ -53,7 +62,7 @@ watch(itemsPerPage, () => {
 
 <template>
   <div class="si-pagination d-flex justify-space-between align-center">
-    <span class="si-pagination__info">
+    <span v-if="!hideSummary" class="si-pagination__info">
       Mostrando {{ shownUpTo }} de {{ total }} resultados
     </span>
 
@@ -182,5 +191,20 @@ watch(itemsPerPage, () => {
 .si-pagination__ellipsis {
   color: var(--si-cinza);
   padding-inline: var(--si-space-1);
+}
+
+/* Alvo de toque ≥ 44px no mobile (ADR-017/WCAG 2.5.5) — peça de KIT compartilhada (várias telas
+ * consomem `SiPagination`), então a correção fica presa a um `@media` de mobile pra não alterar o
+ * desktop de nenhuma tela: no desktop as setas/números continuam com a caixa de 34px do DS
+ * (InsurePoint). 1279.98px alinha ao breakpoint REAL de `useDisplay().mobile` do Vuetify — o mesmo
+ * que os consumidores de tabela/cards deste app usam (ex.: `CatalogTable`/`PendingTable`,
+ * `brokerages/Table.vue`) — `min-block-size`/`min-inline-size` vencem o `block-size`/`min-inline-size`
+ * de 34px definidos acima porque um mínimo maior sempre prevalece sobre uma medida menor, CSS §10.7. */
+@media (max-width: 1279.98px) {
+  .si-pagination__page,
+  .si-pagination__arrow {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
 }
 </style>

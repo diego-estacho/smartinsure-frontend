@@ -8,6 +8,7 @@ export type LinkImportedAdditionalCoverageResponse = components['schemas']['Link
 export type UnlinkImportedAdditionalCoverageResponse = components['schemas']['UnlinkImportedAdditionalCoverageResponse']
 export type IgnoreImportedAdditionalCoverageResponse = components['schemas']['IgnoreImportedAdditionalCoverageResponse']
 export type RestoreImportedAdditionalCoverageResponse = components['schemas']['RestoreImportedAdditionalCoverageResponse']
+export type AdditionalCoverageImportSummaryResponse = components['schemas']['AdditionalCoverageImportSummaryResponse']
 
 /**
  * Mapa de Coberturas Adicionais (RN-043/RN-046): o catálogo canônico (cada Cobertura Adicional com
@@ -64,11 +65,19 @@ export function useAdditionalCoverageMap(api: typeof $fetch = useNuxtApp().$api 
     })
   }
 
+  // RN-042: a importação pode ser disparada sob demanda pelo Administrador do Sistema. Percorre
+  // todas as Modalidades Importadas das Seguradoras Ativas e habilitadas — é demorada por natureza,
+  // e a tela mostra isso no botão em vez de fingir que é um refresh.
+  async function runAdditionalCoverageImport(): Promise<unknown> {
+    return await api('/api/additional-coverage-imports/run', { method: 'POST' })
+  }
+
   return {
     getAdditionalCoverageMap,
     linkImportedCoverage,
     unlinkImportedCoverage,
     ignoreImportedCoverage,
     restoreImportedCoverage,
+    runAdditionalCoverageImport,
   }
 }

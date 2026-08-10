@@ -142,6 +142,14 @@ except (OSError, subprocess.CalledProcessError):
 #    classes do Vuetify (`.v-*`) entram só como co-classe/descendente, nunca sozinhas.
 CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 CSS_SELECTOR_RE = re.compile(r"([^{}]+)\{")
+# Preludes internos de @keyframes (`from`, `to`, `0%`, `50%, 100%`, ...) não são seletores
+# de verdade — são marcos de tempo da animação — então não fazem sentido no namespace
+# `.si-*` e não podem ser cobrados por ele; sem isso, `@keyframes si-expand { from { … } }`
+# vira falso-positivo no `from`/`to` mesmo o nome da animação já estando em `si-`. Fora de
+# @keyframes essas palavras/porcentagens não são seletor válido em lugar nenhum, então
+# reconhecê-las aqui não abre brecha: um seletor de verdade (inclusive dentro de @media,
+# que continua varrido normalmente) nunca cai neste formato.
+CSS_KEYFRAME_STOP_RE = re.compile(r"^(?:from|to|\d+(?:\.\d+)?%)$", re.I)
 styles_dir = ROOT / "app" / "assets" / "styles"
 if styles_dir.exists():
     for f in sorted(styles_dir.rglob("*.css")):
@@ -154,7 +162,9 @@ if styles_dir.exists():
                 continue
             for sel in prelude.split(","):
                 sel = sel.strip()
-                if sel and ".si-" not in sel:
+                if not sel or CSS_KEYFRAME_STOP_RE.match(sel):
+                    continue
+                if ".si-" not in sel:
                     errors.append(f"{f.relative_to(ROOT)}: seletor CSS fora do namespace "
                                   f"`.si-*` (ADR-015) -> {sel}")
 

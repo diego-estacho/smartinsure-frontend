@@ -89,3 +89,90 @@ export function getAdditionalCoverageStatusAction(
 
   return additionalCoverageStatusActions[status]
 }
+
+// RN-108: a curadoria apresenta a disponibilidade em três situações que se excluem — a derivação é
+// do servidor (ADR-004); aqui só se rotula. `NoActiveLink` e `Inactivated` são motivos diferentes de
+// a cobertura não aparecer na cotação e pedem ações opostas do Administrador.
+export const additionalCoverageAvailabilities = {
+  offered: 'Offered',
+  noActiveLink: 'NoActiveLink',
+  inactivated: 'Inactivated',
+} as const
+
+export type AdditionalCoverageAvailability =
+  typeof additionalCoverageAvailabilities[keyof typeof additionalCoverageAvailabilities]
+
+type AdditionalCoverageAvailabilityView = {
+  label: string
+  color: string
+  known: boolean
+}
+
+const additionalCoverageAvailabilityViews = {
+  [additionalCoverageAvailabilities.offered]: { label: 'Oferecida', color: 'success' },
+  [additionalCoverageAvailabilities.noActiveLink]: { label: 'Sem vínculo ativo', color: 'warning' },
+  [additionalCoverageAvailabilities.inactivated]: { label: 'Inativada', color: 'error' },
+} as const satisfies Record<AdditionalCoverageAvailability, Omit<AdditionalCoverageAvailabilityView, 'known'>>
+
+export function isAdditionalCoverageAvailability(
+  value: string | null | undefined,
+): value is AdditionalCoverageAvailability {
+  return (
+    value === additionalCoverageAvailabilities.offered
+    || value === additionalCoverageAvailabilities.noActiveLink
+    || value === additionalCoverageAvailabilities.inactivated
+  )
+}
+
+export function getAdditionalCoverageAvailabilityView(
+  value: string | null | undefined,
+): AdditionalCoverageAvailabilityView {
+  if (!isAdditionalCoverageAvailability(value)) {
+    return { label: 'Desconhecida', color: 'warning', known: false }
+  }
+
+  return {
+    ...additionalCoverageAvailabilityViews[value],
+    known: true,
+  }
+}
+
+// RN-044: o vínculo Inativo continua visível na curadoria, com a sua situação — só não sustenta a
+// disponibilidade da canônica.
+export const importedCoverageLinkStatuses = {
+  active: 'Active',
+  inactive: 'Inactive',
+} as const
+
+export type ImportedCoverageLinkStatus =
+  typeof importedCoverageLinkStatuses[keyof typeof importedCoverageLinkStatuses]
+
+type ImportedCoverageLinkStatusView = {
+  label: string
+  color: string
+  known: boolean
+}
+
+const importedCoverageLinkStatusViews = {
+  [importedCoverageLinkStatuses.active]: { label: 'Ativo', color: 'success' },
+  [importedCoverageLinkStatuses.inactive]: { label: 'Inativo', color: 'error' },
+} as const satisfies Record<ImportedCoverageLinkStatus, Omit<ImportedCoverageLinkStatusView, 'known'>>
+
+export function isImportedCoverageLinkStatus(
+  value: string | null | undefined,
+): value is ImportedCoverageLinkStatus {
+  return value === importedCoverageLinkStatuses.active || value === importedCoverageLinkStatuses.inactive
+}
+
+export function getImportedCoverageLinkStatusView(
+  value: string | null | undefined,
+): ImportedCoverageLinkStatusView {
+  if (!isImportedCoverageLinkStatus(value)) {
+    return { label: 'Desconhecida', color: 'warning', known: false }
+  }
+
+  return {
+    ...importedCoverageLinkStatusViews[value],
+    known: true,
+  }
+}

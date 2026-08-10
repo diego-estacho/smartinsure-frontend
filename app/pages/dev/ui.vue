@@ -24,6 +24,12 @@ const progress = ref(65)
 const tablePage = ref(1)
 const tablePerPage = ref(10)
 
+// Variante sem o resumo embutido ("Mostrando N de total") — só Coberturas adicionais liga
+// `hide-summary` (rodapé já monta o próprio "Exibindo X–Y de Z", handoff §5); refs isoladas
+// pra não acoplar às do card acima (ADR-022 — kit ganha prop nova, vitrine mostra as duas).
+const tablePageNoSummary = ref(1)
+const tablePerPageNoSummary = ref(10)
+
 // Stepper (DS): etapas concluída/atual/futura. `current` clicável volta a etapas já alcançadas.
 const stepperStep = ref(1)
 const stepperSteps = [
@@ -277,6 +283,17 @@ const items = [
           v-model:items-per-page="tablePerPage"
           :total="2313"
         />
+
+        <!-- hide-summary: consumidor que já mostra a própria faixa "Exibindo X–Y de Z" no
+             rodapé (Coberturas adicionais) liga esta prop pra não duplicar a contagem —
+             default `false` continua igual acima, pra todas as outras 7 telas. -->
+        <VCardSubtitle class="mt-4">SiPagination — hide-summary (sem o resumo embutido)</VCardSubtitle>
+        <SiPagination
+          v-model:page="tablePageNoSummary"
+          v-model:items-per-page="tablePerPageNoSummary"
+          :total="2313"
+          hide-summary
+        />
       </SiCard>
 
       <!-- Overlays -->
@@ -383,6 +400,43 @@ const items = [
         <VCardTitle>SiPageBack</VCardTitle>
         <VCardText>
           <SiPageBack to="/dev/ui" parent-label="Vitrine" current="Detalhe do item" />
+        </VCardText>
+      </SiCard>
+
+      <!-- SiEmptyState — os cinco estados de listagem (ADR-022): neutro com CTA, danger com retry,
+           success sem ação. Extraído de cotacoes/index.vue (aquela página não migra neste PR). -->
+      <SiCard class="mb-6">
+        <VCardTitle>SiEmptyState</VCardTitle>
+        <VCardText>
+          <VRow>
+            <VCol cols="12" md="4">
+              <SiEmptyState
+                icon="search"
+                title="Nenhuma cotação encontrada"
+                text="Nada corresponde ao termo buscado. Revise ou remova os filtros aplicados."
+              >
+                <SiButton variant="outlined" color="secondary">Limpar filtros</SiButton>
+              </SiEmptyState>
+            </VCol>
+            <VCol cols="12" md="4">
+              <SiEmptyState
+                icon="alertTriangle"
+                title="Não foi possível carregar"
+                text="A consulta expirou. Isso costuma ser instabilidade momentânea do serviço."
+                tone="danger"
+              >
+                <SiButton :prepend-icon="'refresh'">Tentar novamente</SiButton>
+              </SiEmptyState>
+            </VCol>
+            <VCol cols="12" md="4">
+              <SiEmptyState
+                icon="circleCheck"
+                title="Tudo em dia"
+                text="Nenhuma pendência no momento."
+                tone="success"
+              />
+            </VCol>
+          </VRow>
         </VCardText>
       </SiCard>
     </VContainer>
