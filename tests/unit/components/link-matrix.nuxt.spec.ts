@@ -89,7 +89,12 @@ describe('RN-108 — matriz de vínculos da cobertura', () => {
     // continuam, senão o Administrador perde o único sinal de "X de N vínculos" no mobile.
     expect(wrapper.find('[data-test="group-by-insurer"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="group-by-modality"]').exists()).toBe(false)
-    expect(wrapper.find('[role="group"]').exists()).toBe(false)
+    // Resíduo do papel ARIA anterior do SiSegmentedControl (`group`/`aria-pressed`): o componente
+    // migrou pra `radiogroup`/`radio` (WAI-ARIA APG, padrão "Radio Group" pra seleção 1-de-N
+    // sempre visível — ver SiSegmentedControl.vue), então o seletor antigo nunca casava e a
+    // asserção passava sem checar nada. A intenção original — provar que a troca de agrupamento
+    // não é renderizada no mobile — persiste com o papel atual.
+    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false)
     expect(wrapper.find('.si-link-matrix__summary').exists()).toBe(true)
     // A matriz continua empilhada e agrupada por seguradora (o padrão), com cabeçalhos de grupo.
     expect(wrapper.find('.si-link-matrix__stacked').exists()).toBe(true)

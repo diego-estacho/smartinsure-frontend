@@ -26,20 +26,57 @@ const emit = defineEmits<{
 
 const { mobile } = useDisplay()
 
+// Refs dos botões, na ordem do `v-for` — é o alvo do `.focus()` real que a correção do
+// achado CRITICAL precisa (o roving tabindex sozinho só diz quem é focável por Tab, não move
+// o foco físico de quem já está com ele).
+const optionRefs = ref<(HTMLButtonElement | null)[]>([])
+
+function setOptionRef(el: Element | null, index: number) {
+  optionRefs.value[index] = el as HTMLButtonElement | null
+}
+
 function select(value: string) {
   if (value !== props.modelValue) emit('update:modelValue', value)
 }
 
+/** Índice da opção ativa a partir do `modelValue` ATUAL — nunca do índice fechado no `v-for`,
+ * senão a segunda seta recalcula o mesmo destino de quem recebeu o primeiro foco (achado CRITICAL). */
+function currentIndex(): number {
+  const index = props.options.findIndex(option => option.value === props.modelValue)
+  return index === -1 ? 0 : index
+}
+
+/** Foco e seleção andam juntos, como um radiogroup nativo (achado CRITICAL): depois de mudar o
+ * valor, o foco do DOM precisa ir pro botão que passou a ser o selecionado — só trocar
+ * `tabindex` não tira o foco físico de quem já o tinha. `nextTick` espera o DOM refletir o
+ * `tabindex="0"` novo antes do `.focus()`. */
+function selectAndFocus(index: number) {
+  const option = props.options[index]
+  if (!option) return
+  select(option.value)
+  nextTick(() => optionRefs.value[index]?.focus())
+}
+
 /** Setas movem a seleção (não só o foco) — é assim que um radiogroup nativo se comporta. */
-function onKeydown(event: KeyboardEvent, index: number) {
+function onKeydown(event: KeyboardEvent) {
   const { key } = event
+
+  if (key === 'Home') {
+    event.preventDefault()
+    selectAndFocus(0)
+    return
+  }
+  if (key === 'End') {
+    event.preventDefault()
+    selectAndFocus(props.options.length - 1)
+    return
+  }
   if (key !== 'ArrowRight' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowUp') return
   event.preventDefault()
 
   const delta = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1
-  const nextIndex = (index + delta + props.options.length) % props.options.length
-  const next = props.options[nextIndex]
-  if (next) select(next.value)
+  const nextIndex = (currentIndex() + delta + props.options.length) % props.options.length
+  selectAndFocus(nextIndex)
 }
 </script>
 
@@ -53,6 +90,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
     <button
       v-for="(option, index) in options"
       :key="option.value"
+      :ref="(el) => setOptionRef(el as Element | null, index)"
       type="button"
       role="radio"
       class="si-segmented-control__option"
@@ -61,7 +99,7 @@ function onKeydown(event: KeyboardEvent, index: number) {
       :tabindex="option.value === modelValue ? 0 : -1"
       :data-test="option.dataTest"
       @click="select(option.value)"
-      @keydown="onKeydown($event, index)"
+      @keydown="onKeydown($event)"
     >
       {{ option.label }}
     </button>
