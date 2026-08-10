@@ -4,7 +4,7 @@
  * de produção — ver nuxt.config.ts). Consumidor vivo que valida os wrappers `Si` e serve
  * de documentação/onboarding. Componente novo entra aqui.
  */
-import type { MapInsurer } from '~/composables/useModalityMap'
+import type { MapRowChild } from '~/composables/useModalityMapCuration'
 import { required, email, cpfCnpj } from '~/lib/rules'
 
 useHead({ title: 'SmartInsure · Vitrine UI' })
@@ -53,26 +53,36 @@ const segmentedControlOptions = [
 // e em tom de aviso, em vez de quebrar a tela.
 const branchesSample = ['Public', 'Private', 'Fluvial']
 
-// `count`/`origins` fazem parte do contrato de `MapInsurer` mas não são lidos pelo painel (ele mostra
-// razão social + ramos aceitos): entram só para o dado da vitrine ser o do contrato, não um recorte.
-const offerPanelInsurers: MapInsurer[] = [
-  {
-    insurerId: '01990000-0000-7000-8000-0000000a1fa0',
-    insurerName: 'Alfa Seguros S.A.',
-    insurerTradeName: 'Alfa',
-    count: 2,
-    origins: ['Garantia de Licitação', 'Garantia de Execução'],
-    acceptedBranches: ['Public', 'Private'],
-  },
-  {
-    insurerId: '01990000-0000-7000-8000-0000000be7a0',
-    insurerName: 'Beta Companhia de Seguros',
-    insurerTradeName: 'Beta',
-    count: 1,
-    origins: ['Garantia Privada'],
-    acceptedBranches: ['Private'],
-  },
+/**
+ * O painel de ofertas é GENÉRICO sobre "itens com nome e ramos" (`MapRowChild`) — serve tanto o modo
+ * Modalidade (filhos = Seguradoras que ofertam) quanto o modo Seguradora (filhos = Modalidades
+ * ofertadas). No desktop ele emite LINHAS REAIS de tabela (`<tr>`/`<td>`), porque é assim que a
+ * coluna de ramos do painel se alinha com a coluna de ramos da linha-pai — por isso a vitrine o
+ * monta DENTRO de uma `<table>` de verdade, com o mesmo cabeçalho de 6 colunas do modo Modalidade.
+ * Fora de uma tabela as `<tr>` não teriam onde cair, e a vitrine mentiria sobre o componente.
+ * No mobile o painel empilha (`<div>`s), então lá ele aparece solto — sem tabela nenhuma.
+ */
+const { mobile } = useDisplay()
+
+const offerPanelColumns = ['', 'Modalidade', 'Situação', 'Ramos', 'Seguradoras', '']
+
+const offerPanelItems: MapRowChild[] = [
+  { id: '01990000-0000-7000-8000-0000000a1fa0', name: 'Alfa Seguros S.A.', branches: ['Public', 'Private'] },
+  { id: '01990000-0000-7000-8000-0000000be7a0', name: 'Beta Companhia de Seguros', branches: ['Private'] },
 ]
+
+// Índices 0-based das colunas da grade acima: nome sob `Modalidade` (1) e chips sob `Ramos` (3).
+const offerPanelProps = {
+  items: offerPanelItems,
+  note: 'Os ramos aceitos vêm das Modalidades Importadas Ativas e não Ignoradas de cada Seguradora.',
+  columnCount: offerPanelColumns.length,
+  nameColumn: 1,
+  branchesColumn: 3,
+  emptyText: 'Nenhuma Seguradora oferta esta Modalidade hoje.',
+  headers: ['Seguradora', 'Ramos aceitos'] as [string, string],
+}
+
+const offerPanelEmptyProps = { ...offerPanelProps, items: [] as MapRowChild[] }
 
 const options = ['Cliente', 'Corretora', 'Seguradora']
 const autoSelected = ref<string | null>(null)
@@ -493,15 +503,61 @@ const items = [
       <!-- ModalityMapBranchChips · ModalityMapOfferPanel — peças do Mapa de Modalidades (RN-109):
            o ramo escrito POR EXTENSO em chip (nunca sigla nem contador — foi por isso que a matriz
            anterior caiu) e o painel que abre na linha dizendo quem oferta e em qual ramo. Painel sem
-           nenhuma ofertante mostra a frase honesta, não uma lista vazia. -->
+           nenhum item mostra a frase honesta, não uma lista vazia. -->
       <SiCard class="mb-6">
         <VCardTitle>ModalityMapBranchChips · ModalityMapOfferPanel</VCardTitle>
         <VCardText class="d-flex flex-column" style="gap: var(--si-space-4)">
           <ModalityMapBranchChips :branches="branchesSample" />
-          <ModalityMapOfferPanel :insurers="offerPanelInsurers" />
-          <ModalityMapOfferPanel :insurers="[]" />
+
+          <!-- Desktop: dentro de uma tabela real, para que as <td> do painel caiam sob as colunas
+               anunciadas no <thead> — é esse alinhamento que o componente existe para dar. -->
+          <table
+            v-if="!mobile"
+            class="si-offer-panel-demo"
+          >
+            <thead>
+              <tr>
+                <th
+                  v-for="(column, index) in offerPanelColumns"
+                  :key="index"
+                >
+                  {{ column }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <ModalityMapOfferPanel v-bind="offerPanelProps" />
+              <ModalityMapOfferPanel v-bind="offerPanelEmptyProps" />
+            </tbody>
+          </table>
+
+          <!-- Mobile: o painel empilha e não usa <td> — nada de tabela em volta. -->
+          <template v-else>
+            <ModalityMapOfferPanel v-bind="offerPanelProps" />
+            <ModalityMapOfferPanel v-bind="offerPanelEmptyProps" />
+          </template>
         </VCardText>
       </SiCard>
     </VContainer>
   </VMain>
 </template>
+
+<style scoped>
+/* Tabela mínima da vitrine — só existe para dar CONTEXTO de grade ao painel de ofertas (que emite
+   <tr> reais no desktop). Não é componente do kit: nenhuma tela usa esta classe. */
+.si-offer-panel-demo {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.si-offer-panel-demo th {
+  padding: var(--si-space-2) var(--si-space-3);
+  border-bottom: 1px solid var(--si-cinza-claro);
+  color: var(--si-cinza);
+  font-size: var(--si-fs-caption);
+  font-weight: var(--si-font-weight-semibold);
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+</style>

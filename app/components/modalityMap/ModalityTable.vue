@@ -1,29 +1,31 @@
 <script setup lang="ts">
 /**
  * ModalityTable — a listagem do Mapa de Modalidades em linha expansível (RN-109): a tela responde
- * "quem oferta o quê, e em qual ramo". A linha fechada dá a leitura de topo (ramos que a
- * Modalidade admite + quantas Seguradoras ofertam); o painel aberto (`ModalityMapOfferPanel`)
- * lista as Seguradoras ofertantes com os ramos que cada uma aceita. Ela substitui uma matriz
- * cruzada descartada por virar grid de siglas e contadores.
+ * "quem oferta o quê, e em qual ramo". Recebe o MODELO DE LINHA ÚNICO (`MapRow`, projetado em
+ * `useModalityMapCuration`) e serve os DOIS modos de agrupamento com a MESMA mecânica — modo
+ * Modalidade (linha = Modalidade, filhos = Seguradoras que ofertam) e modo Seguradora (a inversão
+ * do índice: linha = Seguradora, filhos = Modalidades que ela oferta). Só a GRADE e os RÓTULOS
+ * FIXOS mudam por modo; expansão, "expandir todas", poda e cards são idênticos.
  *
  * Mecânica idêntica a `CatalogTable.vue` (Coberturas Adicionais) — `:hover="false"`,
  * `expand-on-click`, `row-props` com `aria-expanded`, o alvo de toque mobile de 44px. Duas
  * divergências deliberadas: (1) somente leitura — sem menu de curadoria, sem `@click.stop`; (2)
- * nenhuma linha vem aberta na entrada — o catálogo de Modalidades tem dezenas de linhas (não as 3
- * canônicas de Cobertura Adicional), então abrir a primeira só empurraria as demais para fora da
- * dobra. Por isso não há flag `seeded` aqui — o único `watch` sobre `modalities` existe para
- * podar `expandedIds` (nunca para semear expansão), ver comentário junto da declaração.
+ * nenhuma linha vem aberta na entrada — o catálogo tem dezenas de linhas (não as 3 canônicas de
+ * Cobertura Adicional), então abrir a primeira só empurraria as demais para fora da dobra. Por isso
+ * não há flag `seeded` aqui — o único `watch` sobre `rows` existe para podar `expandedIds` (nunca
+ * para semear expansão), ver comentário junto da declaração.
  *
- * Apresentacional (ADR-018): recebe tudo por prop, não emite nada. `offered`/`branches`/
- * `insurers` chegam derivados do servidor (RN-109); aqui só rotulamos (`getModalityStatusView`)
- * e agregamos apresentacionalmente o resumo de siglas da linha fechada.
+ * Apresentacional (ADR-018): recebe tudo por prop, não emite nada. NENHUMA formatação de rótulo de
+ * linha acontece aqui — `summary` e `hint` chegam prontos de `useModalityMapCuration` e são apenas
+ * ecoados; a única tradução que sobrou é a da situação (`getModalityStatusView`), que é do domínio
+ * de status, não da projeção da linha.
  */
-import type { ModalityMapEntry } from '~/composables/useModalityMap'
+import type { MapRow } from '~/composables/useModalityMapCuration'
 import { getModalityStatusView } from '~/lib/status/modalities'
 
 const props = withDefaults(defineProps<{
-  modalities: ModalityMapEntry[]
-  totalInsurers: number
+  rows: MapRow[]
+  groupBy: 'modality' | 'insurer'
   loading?: boolean
 }>(), {
   loading: false,
@@ -31,27 +33,74 @@ const props = withDefaults(defineProps<{
 
 const { mobile } = useDisplay()
 
-const headers = [
+/**
+ * A grade por modo. O modo Seguradora NÃO tem coluna `Situação`: situação é atributo da Modalidade,
+ * não da Seguradora — uma Seguradora agrega Modalidades de situações diferentes, e uma pílula única
+ * ali mentiria. As chaves (`title`/`branches`/`summary`) são as MESMAS nos dois modos de propósito:
+ * é o mesmo modelo de linha, e é o que permite um único conjunto de slots servir os dois.
+ */
+const MODALITY_HEADERS = [
   { title: '', key: 'chevron', sortable: false, width: 28 },
-  { title: 'Modalidade', key: 'name', sortable: false },
+  { title: 'Modalidade', key: 'title', sortable: false },
   { title: 'Situação', key: 'status', sortable: false, align: 'center' },
   { title: 'Ramos', key: 'branches', sortable: false },
-  { title: 'Seguradoras', key: 'insurers', sortable: false },
+  { title: 'Seguradoras', key: 'summary', sortable: false },
   { title: '', key: 'actions', sortable: false, align: 'end' },
-] as const
+]
+
+const INSURER_HEADERS = [
+  { title: '', key: 'chevron', sortable: false, width: 28 },
+  { title: 'Seguradora', key: 'title', sortable: false },
+  { title: 'Ramos aceitos', key: 'branches', sortable: false },
+  { title: 'Modalidades', key: 'summary', sortable: false },
+  { title: '', key: 'actions', sortable: false, align: 'end' },
+]
+
+const isInsurerMode = computed(() => props.groupBy === 'insurer')
+
+const headers = computed(() => (isInsurerMode.value ? INSURER_HEADERS : MODALITY_HEADERS))
+
+/**
+ * Parâmetros de coluna do painel DERIVADOS da própria grade acima (nunca números copiados à mão):
+ * a `<td>` do painel cai exatamente onde a coluna homônima da linha-pai cai, e continua caindo se
+ * a grade mudar um dia. Números copiados à mão foram justamente o que produzia "Ramos aceitos"
+ * desalinhado da coluna de ramos da linha de cima.
+ */
+const columnCount = computed(() => headers.value.length)
+const nameColumn = computed(() => headers.value.findIndex(header => header.key === 'title'))
+const branchesColumn = computed(() => headers.value.findIndex(header => header.key === 'branches'))
+
+const toggleLabel = computed(() => (isInsurerMode.value ? 'Ver modalidades' : 'Ver seguradoras'))
+
+const metricLabel = computed(() => (isInsurerMode.value ? 'Modalidades' : 'Seguradoras'))
+
+const emptyLabel = computed(() =>
+  (isInsurerMode.value ? 'Nenhuma Seguradora no recorte atual.' : 'Nenhuma Modalidade no catálogo.'))
+
+const panelHeaders = computed<[string, string]>(() =>
+  (isInsurerMode.value ? ['Modalidade', 'Ramos aceitos'] : ['Seguradora', 'Ramos aceitos']))
+
+const panelNote = computed(() => (isInsurerMode.value
+  ? 'Lista das Modalidades que esta Seguradora oferta hoje, com os ramos aceitos em cada uma.'
+  : 'Os ramos aceitos vêm das Modalidades Importadas Ativas e não Ignoradas de cada Seguradora.'))
+
+const panelEmptyText = computed(() => (isInsurerMode.value
+  ? 'Esta Seguradora não oferta nenhuma Modalidade no recorte atual.'
+  : 'Nenhuma Seguradora oferta esta Modalidade hoje.'))
 
 // Estado de expansão LOCAL, múltiplas linhas abertas ao mesmo tempo (handoff §Comportamento).
-// Nenhuma linha vem aberta na entrada: o catálogo é longo e abrir a primeira empurraria as
-// demais para fora da dobra — divergência deliberada do CatalogTable irmão.
+// Nenhuma linha vem aberta na entrada: a lista é longa e abrir a primeira empurraria as demais
+// para fora da dobra — divergência deliberada do CatalogTable irmão.
 const expandedIds = ref<string[]>([])
 
-// Poda expandedIds quando `modalities` muda de conteúdo: "Expandir todas"/"Recolher todas" (via
-// allExpanded/toggleAll) age sobre a página atual, então um id que pertencia a outra página não
-// pode sobreviver escondido no estado — a próxima paginação/abas traria a linha de volta aberta,
-// contrariando "nenhuma linha vem aberta na entrada". Só remove ids que saíram da lista: nunca
-// fecha nem abre linha que continua presente.
-watch(() => props.modalities, (next) => {
-  const currentIds = new Set(next.map(entry => entry.modalityId))
+// Poda expandedIds quando `rows` muda de conteúdo: "Expandir todas"/"Recolher todas" (via
+// allExpanded/toggleAll) age sobre a página atual, então um id que pertencia a outra página — ou
+// ao outro modo de agrupamento — não pode sobreviver escondido no estado: a próxima
+// paginação/aba/troca de modo traria a linha de volta aberta, contrariando "nenhuma linha vem
+// aberta na entrada". Só remove ids que saíram da lista: nunca fecha nem abre linha que continua
+// presente.
+watch(() => props.rows, (next) => {
+  const currentIds = new Set(next.map(row => row.id))
   expandedIds.value = expandedIds.value.filter(id => currentIds.has(id))
 })
 
@@ -65,35 +114,18 @@ function toggleRow(id: string) {
     : [...expandedIds.value, id]
 }
 
-function rowProps({ item }: { item: ModalityMapEntry }) {
-  return { 'aria-expanded': isRowExpanded(item.modalityId) ? 'true' : 'false' }
+function rowProps({ item }: { item: MapRow }) {
+  return { 'aria-expanded': isRowExpanded(item.id) ? 'true' : 'false' }
 }
 
 const allExpanded = computed(() =>
-  props.modalities.length > 0 && props.modalities.every(entry => isRowExpanded(entry.modalityId)))
+  props.rows.length > 0 && props.rows.every(row => isRowExpanded(row.id)))
 
 function toggleAll() {
-  expandedIds.value = allExpanded.value ? [] : props.modalities.map(entry => entry.modalityId)
+  expandedIds.value = allExpanded.value ? [] : props.rows.map(row => row.id)
 }
 
 const toggleAllLabel = computed(() => (allExpanded.value ? 'Recolher todas' : 'Expandir todas'))
-
-const MAX_INSURER_SUMMARY = 3
-
-/** Resumo da linha fechada: siglas, porque a linha não tem espaço para razão social. */
-function insurersSummary(entry: ModalityMapEntry): string {
-  if (!entry.insurers.length) return 'Nenhuma seguradora oferta'
-
-  const labels = entry.insurers.map(insurer => insurer.insurerTradeName ?? insurer.insurerName)
-  const shown = labels.slice(0, MAX_INSURER_SUMMARY).join(', ')
-  const extra = labels.length - MAX_INSURER_SUMMARY
-
-  return extra > 0 ? `${shown} +${extra}` : shown
-}
-
-function coverageLabel(entry: ModalityMapEntry): string {
-  return `${entry.insurers.length} de ${props.totalInsurers} seguradoras`
-}
 </script>
 
 <template>
@@ -103,9 +135,9 @@ function coverageLabel(entry: ModalityMapEntry): string {
       v-if="!mobile"
       v-model:expanded="expandedIds"
       :headers="headers"
-      :items="modalities"
+      :items="rows"
       :loading="loading"
-      item-value="modalityId"
+      item-value="id"
       expand-on-click
       :row-props="rowProps"
       density="compact"
@@ -136,12 +168,14 @@ function coverageLabel(entry: ModalityMapEntry): string {
         />
       </template>
 
-      <template #[`item.name`]="{ item }">
+      <template #[`item.title`]="{ item }">
         <div class="si-modality-table__name-cell">
-          <span class="si-modality-table__name">{{ item.name }}</span>
+          <span class="si-modality-table__name">{{ item.title }}</span>
         </div>
       </template>
 
+      <!-- Só existe no modo Modalidade: a grade do modo Seguradora não declara esta coluna, então
+           este slot simplesmente não é usado lá (e `item.status` é `null` naquele modo). -->
       <template #[`item.status`]="{ item }">
         <div class="si-modality-table__center">
           <SiChip
@@ -157,31 +191,44 @@ function coverageLabel(entry: ModalityMapEntry): string {
         <ModalityMapBranchChips :branches="item.branches" />
       </template>
 
-      <template #[`item.insurers`]="{ item }">
-        <div class="si-modality-table__insurers-cell">
-          <span class="si-modality-table__insurers-summary">{{ insurersSummary(item) }}</span>
-          <span class="si-modality-table__insurers-count">{{ coverageLabel(item) }}</span>
+      <template #[`item.summary`]="{ item }">
+        <div class="si-modality-table__summary-cell">
+          <span class="si-modality-table__summary-hint">{{ item.hint }}</span>
+          <span class="si-modality-table__summary-count">{{ item.summary }}</span>
         </div>
       </template>
 
       <template #[`item.actions`]="{ item }">
         <div class="si-modality-table__actions">
           <span class="si-modality-table__toggle-link">
-            {{ isRowExpanded(item.modalityId) ? 'Fechar' : 'Ver seguradoras' }}
+            {{ isRowExpanded(item.id) ? 'Fechar' : toggleLabel }}
           </span>
         </div>
       </template>
 
-      <template #expanded-row="{ item, columns }">
-        <tr class="si-modality-table__expanded-row">
-          <td :colspan="columns.length">
-            <ModalityMapOfferPanel :insurers="item.insurers" />
-          </td>
-        </tr>
+      <!--
+        O painel entra DIRETO no slot, sem `<tr><td :colspan>` em volta (como a v1 fazia). O
+        `VDataTable` NÃO embrulha este slot: ele renderiza o resultado como irmão da linha do item,
+        dentro do mesmo `<tbody>` (`VDataTableRows`: `[slots.item(...), isExpanded && slots
+        ['expanded-row'](...)]` num Fragment). Como o `OfferPanel` agora emite `<tr>` REAIS, mantê-lo
+        dentro de uma `<td>` produziria `<tr>` aninhada em `<tr>` — HTML inválido, e o alinhamento
+        de coluna (a razão de existir da v2) morreria exatamente onde deveria nascer. Sem o embrulho,
+        as `<tr>` do painel são irmãs da linha-pai e caem na MESMA grade da tabela.
+      -->
+      <template #expanded-row="{ item }">
+        <ModalityMapOfferPanel
+          :items="item.children"
+          :note="panelNote"
+          :column-count="columnCount"
+          :name-column="nameColumn"
+          :branches-column="branchesColumn"
+          :empty-text="panelEmptyText"
+          :headers="panelHeaders"
+        />
       </template>
 
       <template #no-data>
-        Nenhuma Modalidade no catálogo.
+        {{ emptyLabel }}
       </template>
     </SiDataTable>
 
@@ -209,21 +256,23 @@ function coverageLabel(entry: ModalityMapEntry): string {
       </div>
 
       <p
-        v-if="!modalities.length && !loading"
+        v-if="!rows.length && !loading"
         class="si-modality-cards__empty"
       >
-        Nenhuma Modalidade no catálogo.
+        {{ emptyLabel }}
       </p>
 
       <SiCard
-        v-for="item in modalities"
-        :key="item.modalityId"
+        v-for="item in rows"
+        :key="item.id"
         variant="outlined"
         class="si-modality-cards__item"
       >
         <div class="si-modality-cards__head">
-          <span class="si-modality-cards__name">{{ item.name }}</span>
+          <span class="si-modality-cards__name">{{ item.title }}</span>
+          <!-- Sem pílula de situação no modo Seguradora — `status` vem `null` de lá. -->
           <SiChip
+            v-if="item.status"
             :color="getModalityStatusView(item.status).color"
             size="small"
           >
@@ -235,33 +284,39 @@ function coverageLabel(entry: ModalityMapEntry): string {
 
         <dl class="si-modality-cards__facts">
           <div class="si-modality-cards__fact">
-            <dt>Seguradoras</dt>
-            <dd>{{ coverageLabel(item) }}</dd>
+            <dt>{{ metricLabel }}</dt>
+            <dd>{{ item.summary }}</dd>
           </div>
         </dl>
 
         <button
           type="button"
           class="si-modality-cards__toggle"
-          :aria-expanded="isRowExpanded(item.modalityId) ? 'true' : 'false'"
+          :aria-expanded="isRowExpanded(item.id) ? 'true' : 'false'"
           data-test="mobile-toggle"
-          @click="toggleRow(item.modalityId)"
+          @click="toggleRow(item.id)"
         >
-          <span class="si-modality-cards__insurers-summary">{{ insurersSummary(item) }}</span>
+          <span class="si-modality-cards__hint">{{ item.hint }}</span>
           <span class="si-modality-cards__toggle-right">
-            {{ isRowExpanded(item.modalityId) ? 'Fechar' : 'Ver seguradoras' }}
+            {{ isRowExpanded(item.id) ? 'Fechar' : toggleLabel }}
             <SiIcon
               icon="chevronDown"
               :size="18"
               class="si-modality-cards__chevron"
-              :class="{ 'si-modality-cards__chevron--open': isRowExpanded(item.modalityId) }"
+              :class="{ 'si-modality-cards__chevron--open': isRowExpanded(item.id) }"
             />
           </span>
         </button>
 
         <ModalityMapOfferPanel
-          v-if="isRowExpanded(item.modalityId)"
-          :insurers="item.insurers"
+          v-if="isRowExpanded(item.id)"
+          :items="item.children"
+          :note="panelNote"
+          :column-count="columnCount"
+          :name-column="nameColumn"
+          :branches-column="branchesColumn"
+          :empty-text="panelEmptyText"
+          :headers="panelHeaders"
         />
       </SiCard>
     </div>
@@ -293,18 +348,18 @@ function coverageLabel(entry: ModalityMapEntry): string {
   justify-content: center;
 }
 
-.si-modality-table__insurers-cell {
+.si-modality-table__summary-cell {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding-block: var(--si-space-1);
 }
 
-.si-modality-table__insurers-summary {
+.si-modality-table__summary-hint {
   font-size: var(--si-fs-small);
 }
 
-.si-modality-table__insurers-count {
+.si-modality-table__summary-count {
   color: var(--si-cinza);
   font-size: var(--si-fs-caption);
 }
@@ -320,10 +375,6 @@ function coverageLabel(entry: ModalityMapEntry): string {
   font-weight: var(--si-font-weight-semibold);
   font-size: var(--si-fs-small);
   white-space: nowrap;
-}
-
-.si-modality-table__expanded-row > td {
-  padding: 0 !important;
 }
 
 /* ─── Mobile: cards (ADR-017) ─────────────────────────────────────────────── */
@@ -378,7 +429,7 @@ function coverageLabel(entry: ModalityMapEntry): string {
   color: var(--si-cinza);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  font-size: 11px;
+  font-size: var(--si-fs-caption);
   margin-bottom: var(--si-space-1);
 }
 
@@ -401,7 +452,7 @@ function coverageLabel(entry: ModalityMapEntry): string {
   text-align: left;
 }
 
-.si-modality-cards__insurers-summary {
+.si-modality-cards__hint {
   overflow: hidden;
   color: var(--si-cinza);
   font-size: var(--si-fs-caption);

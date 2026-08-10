@@ -3,162 +3,349 @@ import { describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { nextTick } from 'vue'
 import ModalityTable from '~/components/modalityMap/ModalityTable.vue'
-import type { ModalityMapEntry } from '~/composables/useModalityMap'
+import type { MapRow } from '~/composables/useModalityMapCuration'
 
-const modalities: ModalityMapEntry[] = [
+/**
+ * `useDisplay()` deriva `mobile` de `window.innerWidth` (mesma nota em
+ * `catalog-table.nuxt.spec.ts`/`offer-panel.nuxt.spec.ts`) — o ambiente de teste nasce em 1024, já
+ * abaixo do breakpoint `lg` (1280). Quem testa a TABELA força 1280; quem testa os CARDS força 390.
+ * Nunca confiando na ordem de execução dos blocos `it()`.
+ */
+function forceDesktopViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+  window.dispatchEvent(new Event('resize'))
+}
+function forceMobileViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  window.dispatchEvent(new Event('resize'))
+}
+
+// A tabela recebe o modelo de linha JÁ PROJETADO (`MapRow`, Task 2): `summary`/`hint` chegam
+// prontos. Os textos abaixo são deliberadamente reconhecíveis para provar que a tabela os ECOA —
+// se ela reformatasse algo, a asserção quebraria.
+const modalityRows: MapRow[] = [
   {
-    modalityId: 'aaaa',
-    name: 'Garantia de Execução',
+    id: 'aaaa',
+    title: 'Garantia de Execução',
     status: 'Active',
-    offered: true,
     branches: ['Private', 'Public'],
-    insurers: [
-      {
-        insurerId: '1',
-        insurerName: 'Excelsior Seguros S.A.',
-        insurerTradeName: 'XLS',
-        count: 2,
-        origins: ['Performance'],
-        acceptedBranches: ['Private', 'Public'],
-      },
+    summary: '1 de 7 seguradoras',
+    hint: 'XLS',
+    children: [
+      { id: 'i-1', name: 'Excelsior Seguros S.A.', branches: ['Private', 'Public'] },
     ],
   },
-] as ModalityMapEntry[]
+]
 
-describe('RN-109 — listagem do Mapa de Modalidades', () => {
-  it('mostra a cobertura contra o total de Seguradoras Ativas', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 7 },
+const insurerRows: MapRow[] = [
+  {
+    id: 'i-1',
+    title: 'Excelsior Seguros S.A.',
+    status: null,
+    branches: ['Public'],
+    summary: '2 modalidades ofertadas',
+    hint: 'Garantia de Execução, Garantia Judicial +1',
+    children: [
+      { id: 'aaaa', name: 'Garantia de Execução', branches: ['Public'] },
+      { id: 'bbbb', name: 'Garantia Judicial', branches: ['Public'] },
+    ],
+  },
+]
+
+const MODALITY_NOTE = 'Os ramos aceitos vêm das Modalidades Importadas Ativas e não Ignoradas de cada Seguradora.'
+const INSURER_NOTE = 'Lista das Modalidades que esta Seguradora oferta hoje, com os ramos aceitos em cada uma.'
+
+function mountTable(props: { rows: MapRow[], groupBy: 'modality' | 'insurer' }) {
+  return mountSuspended(ModalityTable, { props })
+}
+
+type TableWrapper = Awaited<ReturnType<typeof mountTable>>
+type ElementWrapper = ReturnType<TableWrapper['find']>
+
+/** Rótulos das colunas do `<thead>`, na ordem real da grade. */
+function headerTitles(wrapper: TableWrapper): string[] {
+  return wrapper.findAll('thead th').map(cell => cell.text())
+}
+
+describe('RN-109 — listagem do Mapa de Modalidades (modelo de linha único)', () => {
+  describe('cabeçalhos por modo', () => {
+    it('modo Modalidade: 6 colunas, com Situação entre Modalidade e Ramos', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(headerTitles(wrapper)).toEqual(['', 'Modalidade', 'Situação', 'Ramos', 'Seguradoras', ''])
     })
 
-    expect(wrapper.text()).toContain('1 de 7 seguradoras')
+    it('modo Seguradora: 5 colunas, SEM Situação (situação é atributo da Modalidade)', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+
+      expect(headerTitles(wrapper)).toEqual(['', 'Seguradora', 'Ramos aceitos', 'Modalidades', ''])
+      expect(headerTitles(wrapper)).not.toContain('Situação')
+    })
+
+    it('modo Seguradora: a linha não tem célula de situação (row.status é null)', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+
+      const row = wrapper.find('tbody tr.v-data-table__tr')
+      expect(row.findAll('td')).toHaveLength(5)
+      expect(row.findAll('.si-chip').length).toBe(1) // só o chip do ramo, nenhuma pílula de situação
+    })
   })
 
-  it('não exibe o código interno da Modalidade', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 7 },
+  describe('a linha ECOA o que veio pronto (nenhuma formatação aqui)', () => {
+    it('modo Modalidade: mostra summary e hint da linha', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(wrapper.text()).toContain('1 de 7 seguradoras')
+      expect(wrapper.text()).toContain('XLS')
     })
 
-    expect(wrapper.text()).not.toContain('aaaa')
+    it('modo Seguradora: mostra summary e hint da linha', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+
+      expect(wrapper.text()).toContain('2 modalidades ofertadas')
+      expect(wrapper.text()).toContain('Garantia de Execução, Garantia Judicial +1')
+    })
+
+    it('rotula a situação da Modalidade pelo nome estável', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(wrapper.text()).toContain('Ativa')
+    })
+
+    it('não exibe o identificador interno da linha', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(wrapper.text()).not.toContain('aaaa')
+    })
   })
 
-  it('resume as Seguradoras pela sigla na linha fechada', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 7 },
+  describe('rótulo do link por modo', () => {
+    it('modo Modalidade: "Ver seguradoras" fechado, "Fechar" aberto', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(wrapper.text()).toContain('Ver seguradoras')
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+      expect(wrapper.text()).toContain('Fechar')
+      expect(wrapper.text()).not.toContain('Ver seguradoras')
     })
 
-    // A sigla ('XLS') não é substring da razão social ('Excelsior Seguros S.A.'): a asserção
-    // só passa se a implementação de fato preferir `insurerTradeName`.
-    expect(wrapper.text()).toContain('XLS')
-    expect(wrapper.text()).not.toContain('Excelsior Seguros S.A.')
+    it('modo Seguradora: "Ver modalidades" fechado, "Fechar" aberto', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+
+      expect(wrapper.text()).toContain('Ver modalidades')
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+      expect(wrapper.text()).toContain('Fechar')
+      expect(wrapper.text()).not.toContain('Ver modalidades')
+    })
   })
 
-  it('rotula a situação da Modalidade pelo nome estável', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 7 },
+  describe('nota do painel por modo', () => {
+    it('modo Modalidade: fala da origem dos ramos aceitos', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      expect(wrapper.text()).toContain(MODALITY_NOTE)
+      expect(wrapper.text()).not.toContain(INSURER_NOTE)
     })
 
-    expect(wrapper.text()).toContain('Ativa')
+    it('modo Seguradora: fala das Modalidades que a Seguradora oferta', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      expect(wrapper.text()).toContain(INSURER_NOTE)
+      expect(wrapper.text()).not.toContain(MODALITY_NOTE)
+    })
+
+    it('o cabeçalho do painel nomeia o filho conforme o modo', async () => {
+      forceDesktopViewport()
+      const modality = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+      await modality.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+      expect(modality.find('.si-offer-panel__head-row').text()).toContain('Seguradora')
+
+      const insurer = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+      await insurer.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+      expect(insurer.find('.si-offer-panel__head-row').text()).toContain('Modalidade')
+    })
   })
 
-  it('expande e recolhe todas as linhas da página', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 7 },
+  /**
+   * O ponto ALTO desta task. O painel emite `<tr>` reais; se a tabela os embrulhasse num
+   * `<tr><td colspan>` (como fazia a v1), teríamos `<tr>` dentro de `<tr>` — HTML inválido, e a
+   * coluna de ramos do painel deixaria de coincidir com a da linha-pai. As asserções abaixo medem a
+   * POSIÇÃO real da célula nos dois modos, não a mera presença do painel.
+   */
+  describe('alinhamento do painel com a grade da linha-pai', () => {
+    function chipsCellIndex(row: ElementWrapper): number {
+      return row.findAll('td').findIndex(cell => cell.find('.si-branch-chips').exists())
+    }
+
+    it('modo Modalidade: a <td> de chips do painel cai no MESMO índice da <td> de ramos da linha-pai', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      const parentRow = wrapper.find('tbody tr.v-data-table__tr')
+      const panelRow = wrapper.find('tbody tr.si-offer-panel__row')
+
+      // A coluna de ramos existe de fato nas duas linhas...
+      expect(chipsCellIndex(parentRow)).toBeGreaterThanOrEqual(0)
+      // ...e é a MESMA coluna — é isso que o alinhamento vertical significa.
+      expect(chipsCellIndex(panelRow)).toBe(chipsCellIndex(parentRow))
+      expect(parentRow.findAll('td')).toHaveLength(panelRow.findAll('td').length)
     })
 
-    expect(wrapper.text()).toContain('Expandir todas')
-    await wrapper.find('[data-test="toggle-all"]').trigger('click')
-    expect(wrapper.text()).toContain('Recolher todas')
+    it('modo Seguradora: idem, na grade de 5 colunas', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      const parentRow = wrapper.find('tbody tr.v-data-table__tr')
+      const panelRow = wrapper.find('tbody tr.si-offer-panel__row')
+
+      expect(chipsCellIndex(parentRow)).toBeGreaterThanOrEqual(0)
+      expect(chipsCellIndex(panelRow)).toBe(chipsCellIndex(parentRow))
+      expect(parentRow.findAll('td')).toHaveLength(5)
+      expect(panelRow.findAll('td')).toHaveLength(5)
+    })
+
+    it('o cabeçalho do painel cai sob as MESMAS colunas de nome e de ramos do <thead>', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      const titles = headerTitles(wrapper)
+      const headCells = wrapper.find('.si-offer-panel__head-row').findAll('td')
+
+      expect(headCells[titles.indexOf('Modalidade')]!.text()).toBe('Seguradora')
+      expect(headCells[titles.indexOf('Ramos')]!.text()).toBe('Ramos aceitos')
+    })
+
+    it('as <tr> do painel são IRMÃS da linha-pai no <tbody>, nunca aninhadas dentro dela', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      // Nenhuma <tr> (nem <td>) do painel mora dentro da <tr> da linha-pai.
+      const parentRow = wrapper.find('tbody tr.v-data-table__tr')
+      expect(parentRow.findAll('tr')).toHaveLength(0)
+      expect(parentRow.findAll('.si-offer-panel__row')).toHaveLength(0)
+
+      // Filhas DIRETAS do <tbody>: a linha-pai + cabeçalho, item e nota do painel.
+      const directRows = wrapper.findAll('tbody > tr')
+      expect(directRows.length).toBe(4)
+      expect(wrapper.findAll('tbody > tr.si-offer-panel__row')).toHaveLength(1)
+      expect(wrapper.findAll('tbody > tr.si-offer-panel__head-row')).toHaveLength(1)
+      expect(wrapper.findAll('tbody > tr.si-offer-panel__note-row')).toHaveLength(1)
+    })
   })
 
-  it('poda expandedIds quando a lista de Modalidades muda (ids de outra página não sobrevivem)', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 7 },
+  describe('mecânica de expansão', () => {
+    it('expande e recolhe todas as linhas da página', async () => {
+      forceMobileViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(wrapper.text()).toContain('Expandir todas')
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      expect(wrapper.text()).toContain('Recolher todas')
     })
 
-    // Expande a única linha ('aaaa') da lista A. Ambiente de teste nasce em viewport mobile
-    // (< breakpoint `lg`), então o card com `data-test="mobile-toggle"` é o alvo estável — mesmo
-    // elemento cujo `aria-expanded` a implementação deriva de `isRowExpanded`.
-    await wrapper.find('[data-test="toggle-all"]').trigger('click')
-    await nextTick()
-    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('true')
+    it('poda expandedIds quando `rows` muda (ids de outra página não sobrevivem)', async () => {
+      forceMobileViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
 
-    const otherPage: ModalityMapEntry[] = [
-      {
-        modalityId: 'bbbb',
-        name: 'Seguro Garantia Judicial',
-        status: 'Active',
-        offered: true,
-        branches: ['Public'],
-        insurers: [],
-      },
-    ] as ModalityMapEntry[]
+      // Expande a única linha ('aaaa') da lista A. Viewport mobile: o card com
+      // `data-test="mobile-toggle"` é o alvo estável — mesmo elemento cujo `aria-expanded` a
+      // implementação deriva de `isRowExpanded`.
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+      expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('true')
 
-    // Troca para a lista B (id diferente) — se a poda funcionar, 'aaaa' sai de expandedIds aqui.
-    await wrapper.setProps({ modalities: otherPage, totalInsurers: 7 })
-    await nextTick()
+      const otherPage: MapRow[] = [
+        {
+          id: 'bbbb',
+          title: 'Seguro Garantia Judicial',
+          status: 'Active',
+          branches: ['Public'],
+          summary: '0 de 7 seguradoras',
+          hint: 'Nenhuma seguradora oferta',
+          children: [],
+        },
+      ]
 
-    // Fecha o ciclo voltando para a lista A. Sem a poda, 'aaaa' teria sobrevivido escondido em
-    // expandedIds (a troca para B nunca o teria removido) e a linha voltaria marcada como
-    // expandida só por reaparecer na lista — a asserção abaixo não passaria nesse cenário.
-    await wrapper.setProps({ modalities, totalInsurers: 7 })
-    await nextTick()
+      // Troca para a lista B (id diferente) — se a poda funcionar, 'aaaa' sai de expandedIds aqui.
+      await wrapper.setProps({ rows: otherPage })
+      await nextTick()
 
-    expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
+      // Fecha o ciclo voltando para a lista A. Sem a poda, 'aaaa' teria sobrevivido escondido em
+      // expandedIds (a troca para B nunca o teria removido) e a linha voltaria marcada como
+      // expandida só por reaparecer na lista — a asserção abaixo não passaria nesse cenário.
+      await wrapper.setProps({ rows: modalityRows })
+      await nextTick()
+
+      expect(wrapper.find('[data-test="mobile-toggle"]').attributes('aria-expanded')).toBe('false')
+    })
   })
 
-  it('cai na razão social quando a Seguradora não tem sigla', async () => {
-    const noTradeName: ModalityMapEntry[] = [
-      {
-        modalityId: 'cccc',
-        name: 'Garantia Aduaneira',
-        status: 'Active',
-        offered: true,
-        branches: ['Public'],
-        insurers: [
-          {
-            insurerId: '2',
-            insurerName: 'Excelsior Seguros S.A.',
-            insurerTradeName: null,
-            count: 1,
-            origins: ['Performance'],
-            acceptedBranches: ['Public'],
-          },
-        ],
-      },
-    ] as ModalityMapEntry[]
+  describe('mobile: cards (ADR-017)', () => {
+    it('modo Modalidade: o card traz a pílula de situação', async () => {
+      forceMobileViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
 
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities: noTradeName, totalInsurers: 7 },
+      expect(wrapper.find('.si-modality-cards__head .si-chip').exists()).toBe(true)
+      expect(wrapper.text()).toContain('Ativa')
     })
 
-    expect(wrapper.text()).toContain('Excelsior Seguros S.A.')
-  })
+    it('modo Seguradora: o card NÃO traz pílula de situação', async () => {
+      forceMobileViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
 
-  it('avisa que nenhuma Seguradora oferta quando a lista de Seguradoras vem vazia', async () => {
-    const noInsurers: ModalityMapEntry[] = [
-      {
-        modalityId: 'dddd',
-        name: 'Garantia de Manutenção',
-        status: 'Active',
-        offered: false,
-        branches: ['Private'],
-        insurers: [],
-      },
-    ] as ModalityMapEntry[]
-
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities: noInsurers, totalInsurers: 7 },
+      expect(wrapper.find('.si-modality-cards__head .si-chip').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Ativa')
     })
 
-    expect(wrapper.text()).toContain('Nenhuma seguradora oferta')
-  })
+    it('modo Seguradora: o card rotula a métrica como Modalidades e abre o painel de Modalidades', async () => {
+      forceMobileViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
 
-  it('não quebra o rótulo de cobertura quando totalInsurers é zero', async () => {
-    const wrapper = await mountSuspended(ModalityTable, {
-      props: { modalities, totalInsurers: 0 },
+      expect(wrapper.text()).toContain('Modalidades')
+      expect(wrapper.text()).toContain('2 modalidades ofertadas')
+
+      await wrapper.find('[data-test="mobile-toggle"]').trigger('click')
+      await nextTick()
+
+      expect(wrapper.text()).toContain('Garantia Judicial')
+      expect(wrapper.text()).toContain(INSURER_NOTE)
     })
 
-    expect(wrapper.text()).toContain('1 de 0 seguradoras')
+    it('preserva os data-test de expansão (toggle-all e mobile-toggle)', async () => {
+      forceMobileViewport()
+      const wrapper = await mountTable({ rows: modalityRows, groupBy: 'modality' })
+
+      expect(wrapper.find('[data-test="toggle-all"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="mobile-toggle"]').exists()).toBe(true)
+    })
   })
 })
