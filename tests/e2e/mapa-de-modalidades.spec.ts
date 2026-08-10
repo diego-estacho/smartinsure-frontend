@@ -38,6 +38,11 @@ const TOTAL_ACTIVE_INSURERS = 4
  * - `fianca`: Ativa com uma única ofertante;
  * - `judicial`: INATIVA **com** Seguradora vinculada e `offered: false` — a regra nova da RN-109;
  * - `aduaneira`: Ativa sem nenhuma ofertante (`offered: false`) — o painel honesto.
+ *
+ * A Excelsior aceita `Public` na `execucao` e `Private` na `judicial` — ramos DIFERENTES em
+ * Modalidades diferentes. É o caso que dá sentido ao modo Seguradora (v2): a linha dela une os dois
+ * ramos e o painel mostra qual ramo vale em cada Modalidade. Com todas as ofertas de uma Seguradora
+ * no mesmo ramo, o modo pareceria uma repetição da linha fechada.
  */
 const execucao = {
   modalityId: '01990000-0000-7000-8000-000000000301',
@@ -67,9 +72,9 @@ const judicial = {
   name: 'Garantia judicial',
   status: 'Inactive',
   offered: false,
-  branches: ['Public'],
+  branches: ['Private'],
   insurers: [
-    { ...excelsior, count: 1, origins: ['Garantia Judicial'], acceptedBranches: ['Public'] },
+    { ...excelsior, count: 1, origins: ['Garantia Judicial'], acceptedBranches: ['Private'] },
   ],
 }
 
@@ -132,9 +137,38 @@ function dataRow(page: Page, name: string | RegExp) {
   return page.locator('tr.v-data-table__tr', { hasText: name })
 }
 
-/** A linha do painel aberto referente a uma Seguradora (razão social). */
-function offerRow(page: Page, insurerName: string) {
-  return page.locator('.si-offer-panel__row', { hasText: insurerName })
+/**
+ * A linha do painel aberto referente a um item-filho — Seguradora (razão social) no modo
+ * Modalidade, Modalidade no modo Seguradora. O painel é genérico nos dois eixos, e o seletor
+ * também.
+ */
+function offerRow(page: Page, childName: string) {
+  return page.locator('.si-offer-panel__row', { hasText: childName })
+}
+
+/**
+ * Quantos painéis estão abertos. Desde a v2 o painel do desktop NÃO tem elemento-raiz próprio: ele
+ * emite `<tr>` REAIS da tabela (é o que faz a coluna de ramos cair sob a coluna de ramos da
+ * linha-pai), então não existe mais um `.si-offer-panel` para contar. O cabeçalho do painel sai
+ * exatamente uma vez por painel aberto — é ele que serve de âncora.
+ */
+function openPanels(page: Page) {
+  return page.locator('.si-offer-panel__head-row')
+}
+
+/** Uma das opções do segmented control "Agrupar por" (`role="radio"`, WAI-ARIA Radio Group). */
+function groupOption(page: Page, label: 'Modalidade' | 'Seguradora') {
+  return page.getByRole('radio', { name: label, exact: true })
+}
+
+/**
+ * Os TÍTULOS das linhas de dados, na ordem da tabela. Necessário porque `dataRow(page, nome)` casa
+ * por texto em QUALQUER célula: no modo Seguradora a coluna "Modalidades" ecoa os nomes das
+ * Modalidades ofertadas, então buscar "Garantia judicial" acharia a linha da Excelsior e não
+ * provaria nada sobre o que é linha e o que é resumo.
+ */
+function rowTitles(page: Page) {
+  return page.locator('tr.v-data-table__tr .si-modality-table__name')
 }
 
 test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo', () => {
@@ -162,13 +196,12 @@ test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo
 
     // Nenhum painel aberto na entrada — o catálogo é longo e abrir a primeira empurraria o resto
     // para fora da dobra.
-    await expect(page.locator('.si-offer-panel')).toHaveCount(0)
+    await expect(openPanels(page)).toHaveCount(0)
 
     await page.getByText('Garantia de execução contratual', { exact: true }).click()
 
-    const panel = page.locator('.si-offer-panel')
-    await expect(panel).toHaveCount(1)
-    await expect(panel.locator('.si-offer-panel__row')).toHaveCount(2)
+    await expect(openPanels(page)).toHaveCount(1)
+    await expect(page.locator('.si-offer-panel__row')).toHaveCount(2)
 
     // O NÚCLEO da tela: as duas Seguradoras ofertam a mesma Modalidade em ramos DIFERENTES, e cada
     // uma mostra só o ramo que aceita — por extenso, jamais sigla ou contador.
@@ -177,16 +210,17 @@ test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo
     await expect(offerRow(page, 'Pontal Companhia de Seguros')).toContainText('Setor Privado')
     await expect(offerRow(page, 'Pontal Companhia de Seguros')).not.toContainText('Setor Público')
 
-    // Razão social no painel (a sigla serve ao resumo da linha fechada, onde falta espaço).
-    await expect(panel.getByText('Excelsior Seguros S.A.')).toBeVisible()
-    await expect(panel.getByText('Pontal Companhia de Seguros')).toBeVisible()
+    // Razão social no painel (a sigla serve ao resumo da linha fechada, onde falta espaço — a
+    // linha diz "Excelsior, Pontal", só o painel diz "Excelsior Seguros S.A.").
+    await expect(page.getByText('Excelsior Seguros S.A.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Pontal Companhia de Seguros', { exact: true })).toBeVisible()
 
     // O rodapé que explica de onde vem o dado.
-    await expect(panel.getByText(/Os ramos aceitos vêm das Modalidades Importadas/)).toBeVisible()
+    await expect(page.getByText(/Os ramos aceitos vêm das Modalidades Importadas/)).toBeVisible()
 
     // Fechar devolve a linha ao estado de leitura de topo.
     await page.getByText('Garantia de execução contratual', { exact: true }).click()
-    await expect(page.locator('.si-offer-panel')).toHaveCount(0)
+    await expect(openPanels(page)).toHaveCount(0)
   })
 
   test('Modalidade Inativa COM Seguradora aparece no mapa, fica fora de Ofertadas e sozinha em Inativas (RN-109)', async ({ page }) => {
@@ -216,7 +250,7 @@ test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo
     await expect(page.getByText('Exibindo 1–1 de 1')).toBeVisible()
 
     await page.getByText('Garantia judicial', { exact: true }).click()
-    await expect(offerRow(page, 'Excelsior Seguros S.A.')).toContainText('Setor Público')
+    await expect(offerRow(page, 'Excelsior Seguros S.A.')).toContainText('Setor Privado')
   })
 
   test('painel de Modalidade sem nenhuma ofertante diz que ninguém oferta, em vez de listar linha vazia (RN-109)', async ({ page }) => {
@@ -229,9 +263,9 @@ test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo
 
     await page.getByText('Garantia aduaneira', { exact: true }).click()
 
-    const panel = page.locator('.si-offer-panel')
-    await expect(panel.getByText('Nenhuma Seguradora oferta esta Modalidade hoje.')).toBeVisible()
-    await expect(panel.locator('.si-offer-panel__row')).toHaveCount(0)
+    await expect(openPanels(page)).toHaveCount(1)
+    await expect(page.getByText('Nenhuma Seguradora oferta esta Modalidade hoje.')).toBeVisible()
+    await expect(page.locator('.si-offer-panel__row')).toHaveCount(0)
   })
 
   test('busca por nome de Seguradora recorta o catálogo para as Modalidades que ela oferta', async ({ page }) => {
@@ -277,7 +311,7 @@ test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo
     expect(lines[0]).toBe('Modalidade;Situação;Seguradora;Sigla;Ramo aceito')
     expect(lines).toContain('Garantia de execução contratual;Ativa;Excelsior Seguros S.A.;Excelsior;Setor Público')
     expect(lines).toContain('Garantia de execução contratual;Ativa;Pontal Companhia de Seguros;Pontal;Setor Privado')
-    expect(lines).toContain('Garantia judicial;Inativa;Excelsior Seguros S.A.;Excelsior;Setor Público')
+    expect(lines).toContain('Garantia judicial;Inativa;Excelsior Seguros S.A.;Excelsior;Setor Privado')
     expect(lines.some(line => line.startsWith('Garantia aduaneira'))).toBe(false)
     expect(lines).toHaveLength(5) // cabeçalho + 2 (Execução) + 1 (Fiança) + 1 (Judicial)
 
@@ -359,5 +393,132 @@ test.describe('RN-109 Mapa de Modalidades — quem oferta o quê, e em qual ramo
 
     await expect(page.getByRole('heading', { name: 'Fila de Revisão' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Reatribuir' })).toHaveCount(0)
+  })
+
+  // --- v2: agrupamento alternável -------------------------------------------------------------
+
+  test('"Agrupar por: Seguradora" inverte o índice — linha por Seguradora, sem Situação, e o painel diz o ramo aceito em CADA Modalidade', async ({ page }) => {
+    await mockMap(page)
+    await gotoMap(page)
+
+    // Estado padrão: Modalidade. O controle é um radiogroup — o estado vive em `aria-checked`.
+    await expect(groupOption(page, 'Modalidade')).toBeChecked()
+    await expect(groupOption(page, 'Seguradora')).not.toBeChecked()
+    await expect(rowTitles(page)).toHaveText([
+      'Garantia de execução contratual',
+      'Fiança locatícia',
+      'Garantia judicial',
+      'Garantia aduaneira',
+    ])
+
+    await groupOption(page, 'Seguradora').click()
+    await expect(groupOption(page, 'Seguradora')).toBeChecked()
+
+    // Linha = Seguradora, em ordem de razão social. A Aduaneira não tem ofertante e a Seguradora
+    // que não oferta nada não vira linha vazia: só as 2 que ofertam entram.
+    await expect(rowTitles(page)).toHaveText([
+      'Excelsior Seguros S.A.',
+      'Pontal Companhia de Seguros',
+    ])
+
+    // A grade do modo Seguradora perde `Situação` (atributo da Modalidade, não da Seguradora) e
+    // ganha os rótulos do eixo novo.
+    await expect(page.getByRole('columnheader', { name: 'Situação', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('columnheader', { name: 'Seguradora', exact: true })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: 'Ramos aceitos', exact: true })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: 'Modalidades', exact: true })).toBeVisible()
+
+    // Linha fechada da Excelsior: UNIÃO dos ramos aceitos nas Modalidades do recorte (ela aceita
+    // Público na Execução e Privado na Judicial), contagem de Modalidades e os nomes no resumo.
+    const excelsiorRow = dataRow(page, 'Excelsior Seguros S.A.')
+    await expect(excelsiorRow).toContainText('Setor Privado')
+    await expect(excelsiorRow).toContainText('Setor Público')
+    await expect(excelsiorRow).toContainText('2 modalidades ofertadas')
+    await expect(excelsiorRow).toContainText('Garantia de execução contratual, Garantia judicial')
+
+    // A Pontal oferta 2 Modalidades, as duas só em Privado — a união NÃO inventa o ramo da outra.
+    const pontalRow = dataRow(page, 'Pontal Companhia de Seguros')
+    await expect(pontalRow).toContainText('Setor Privado')
+    await expect(pontalRow).not.toContainText('Setor Público')
+    await expect(pontalRow).toContainText('2 modalidades ofertadas')
+
+    // Rodapé conta SEGURADORAS neste modo (4 Modalidades → 2 Seguradoras).
+    await expect(page.getByText('Exibindo 1–2 de 2')).toBeVisible()
+
+    // O NÚCLEO do modo: aberto o painel da Excelsior, cada Modalidade mostra o ramo que ELA aceita
+    // ALI — e são ramos diferentes entre as duas linhas do mesmo painel.
+    await page.getByText('Excelsior Seguros S.A.', { exact: true }).click()
+
+    await expect(openPanels(page)).toHaveCount(1)
+    await expect(page.locator('.si-offer-panel__row')).toHaveCount(2)
+    await expect(offerRow(page, 'Garantia de execução contratual')).toContainText('Setor Público')
+    await expect(offerRow(page, 'Garantia de execução contratual')).not.toContainText('Setor Privado')
+    await expect(offerRow(page, 'Garantia judicial')).toContainText('Setor Privado')
+    await expect(offerRow(page, 'Garantia judicial')).not.toContainText('Setor Público')
+
+    // Cabeçalho e nota do painel falam do eixo ativo — no eixo Seguradora o painel lista
+    // Modalidades, então o rótulo da primeira coluna dele é "Modalidade".
+    await expect(openPanels(page)).toContainText('Modalidade')
+    await expect(openPanels(page)).toContainText('Ramos aceitos')
+    await expect(page.getByText(/Lista das Modalidades que esta Seguradora oferta hoje/)).toBeVisible()
+
+    // Voltar para Modalidade devolve o eixo original e RECOLHE o painel que estava aberto.
+    await groupOption(page, 'Modalidade').click()
+
+    await expect(groupOption(page, 'Modalidade')).toBeChecked()
+    await expect(openPanels(page)).toHaveCount(0)
+    await expect(page.getByRole('columnheader', { name: 'Situação', exact: true })).toBeVisible()
+    await expect(rowTitles(page)).toHaveText([
+      'Garantia de execução contratual',
+      'Fiança locatícia',
+      'Garantia judicial',
+      'Garantia aduaneira',
+    ])
+    await expect(page.getByText('Exibindo 1–4 de 4')).toBeVisible()
+  })
+
+  test('trocar o agrupamento preserva a busca e a aba, e só descarta a expansão', async ({ page }) => {
+    await mockMap(page)
+    await gotoMap(page)
+
+    const searchField = page.getByPlaceholder('Buscar por modalidade ou seguradora')
+    const inactiveTab = page.getByRole('tab', { name: /Inativas/ })
+
+    // Recorte de partida: aba Inativas + busca por Seguradora. Sobra só a Judicial.
+    await inactiveTab.click()
+    await searchField.fill('Excelsior')
+    await expect(rowTitles(page)).toHaveText(['Garantia judicial'])
+
+    // Uma linha aberta antes da troca — é o que precisa ser descartado (e só isso).
+    await page.getByText('Garantia judicial', { exact: true }).click()
+    await expect(openPanels(page)).toHaveCount(1)
+
+    await groupOption(page, 'Seguradora').click()
+
+    // O recorte sobrevive à troca de eixo: mesma busca, mesma aba. O agrupamento é estado de
+    // VISUALIZAÇÃO — reprojeta o resultado, não o estreita nem o alarga.
+    await expect(searchField).toHaveValue('Excelsior')
+    await expect(inactiveTab).toHaveAttribute('aria-selected', 'true')
+
+    // A expansão, ao contrário, é descartada: nenhuma linha nasce aberta no eixo novo.
+    await expect(openPanels(page)).toHaveCount(0)
+
+    // O recorte (aba Inativas) atravessa a projeção: a Excelsior aparece com APENAS a Modalidade
+    // Inativa — singular no rótulo — e o rodapé conta 1 Seguradora.
+    await expect(rowTitles(page)).toHaveText(['Excelsior Seguros S.A.'])
+    await expect(dataRow(page, 'Excelsior Seguros S.A.')).toContainText('1 modalidade ofertada')
+    await expect(page.getByText('Exibindo 1–1 de 1')).toBeVisible()
+
+    await page.getByText('Excelsior Seguros S.A.', { exact: true }).click()
+    await expect(page.locator('.si-offer-panel__row')).toHaveCount(1)
+    await expect(offerRow(page, 'Garantia judicial')).toContainText('Setor Privado')
+
+    // E de volta: o recorte continua intacto e a expansão do eixo Seguradora também é descartada.
+    await groupOption(page, 'Modalidade').click()
+
+    await expect(searchField).toHaveValue('Excelsior')
+    await expect(inactiveTab).toHaveAttribute('aria-selected', 'true')
+    await expect(openPanels(page)).toHaveCount(0)
+    await expect(rowTitles(page)).toHaveText(['Garantia judicial'])
   })
 })

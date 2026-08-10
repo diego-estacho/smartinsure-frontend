@@ -170,7 +170,10 @@ test.describe('RN-108/RN-043/RN-046 Coberturas Adicionais — curadoria da matri
     await expect(multaPanel).toBeVisible()
 
     // Reagrupa SÓ a linha de Rescisão para modalidade — vira o cabeçalho de grupo por Modalidade.
-    await rescisaoPanel.getByRole('button', { name: 'Agrupar por modalidade' }).click()
+    // `role="radio"`, não `button`: os dois `SiButton` soltos que faziam esse toggle viraram um
+    // `SiSegmentedControl` do kit (radiogroup do WAI-ARIA — seleção única entre opções sempre
+    // visíveis), e o papel semântico mudou junto.
+    await rescisaoPanel.getByRole('radio', { name: 'Agrupar por modalidade' }).click()
     await expect(rescisaoPanel.locator('.si-link-matrix__group-header').getByText('Fiança comercial')).toBeVisible()
 
     // A de Multa continua agrupada por seguradora — a troca é por linha, não global.
