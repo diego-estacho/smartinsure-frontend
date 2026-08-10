@@ -43,6 +43,27 @@ const { mobile } = useDisplay()
 type GroupAxis = 'insurer' | 'modality'
 const groupAxis = ref<GroupAxis>('insurer')
 
+/**
+ * `SiSegmentedControl` fala `string` genérico (v-model + options.value); o v-model exposto aqui
+ * estreita de volta pro union `GroupAxis` — o `set` só é alcançado com um dos dois `value` das
+ * `groupOptions` abaixo, então o `if` nunca deixa passar outra coisa, mas mantém o tipo do `ref`
+ * preciso pro resto do componente (freeAxisLabel, freeAxisValue, groups).
+ */
+const groupAxisModel = computed<string>({
+  get: () => groupAxis.value,
+  set: (value) => {
+    if (value === 'insurer' || value === 'modality') groupAxis.value = value
+  },
+})
+
+// `data-test` preservado por opção (ADR-022 — de-para): os testes de Coberturas Adicionais
+// dependem de `group-by-insurer`/`group-by-modality` existirem, e a migração para o componente de
+// kit não pode quebrá-los.
+const groupOptions = [
+  { label: 'Agrupar por seguradora', value: 'insurer', dataTest: 'group-by-insurer' },
+  { label: 'Agrupar por modalidade', value: 'modality', dataTest: 'group-by-modality' },
+]
+
 const insurerCount = computed(() => new Set(props.links.map(link => link.insurerId)).size)
 
 const panelSummary = computed(() => {
@@ -116,31 +137,13 @@ const groups = computed<LinkGroup[]>(() => {
     <div class="si-link-matrix__bar">
       <span class="si-link-matrix__summary">{{ panelSummary }}</span>
 
-      <div
+      <SiSegmentedControl
         v-if="!mobile"
+        v-model="groupAxisModel"
         class="si-link-matrix__group-toggle"
-        role="group"
         aria-label="Agrupar vínculos por"
-      >
-        <SiButton
-          data-test="group-by-insurer"
-          size="small"
-          :variant="groupAxis === 'insurer' ? 'flat' : 'outlined'"
-          :color="groupAxis === 'insurer' ? 'charcoal' : 'secondary'"
-          @click="groupAxis = 'insurer'"
-        >
-          Agrupar por seguradora
-        </SiButton>
-        <SiButton
-          data-test="group-by-modality"
-          size="small"
-          :variant="groupAxis === 'modality' ? 'flat' : 'outlined'"
-          :color="groupAxis === 'modality' ? 'charcoal' : 'secondary'"
-          @click="groupAxis = 'modality'"
-        >
-          Agrupar por modalidade
-        </SiButton>
-      </div>
+        :options="groupOptions"
+      />
     </div>
 
     <p
@@ -309,12 +312,6 @@ const groups = computed<LinkGroup[]>(() => {
 .si-link-matrix__summary {
   font-size: var(--si-fs-caption);
   color: rgba(var(--v-theme-on-surface), 0.6);
-}
-
-.si-link-matrix__group-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--si-space-2);
 }
 
 .si-link-matrix__empty {

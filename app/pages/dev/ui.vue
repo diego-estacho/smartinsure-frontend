@@ -40,6 +40,13 @@ const stepperSteps = [
   { label: 'Emissão' },
 ]
 
+// SiSegmentedControl (ADR-022): "Agrupar por" — mesmas opções do LinkMatrix migrado.
+const segmentedControlSample = ref('modality')
+const segmentedControlOptions = [
+  { label: 'Modalidade', value: 'modality' },
+  { label: 'Seguradora', value: 'insurer' },
+]
+
 // Mapa de Modalidades (RN-109). Os ramos vêm pelo NOME ESTÁVEL do contrato (`Public`/`Private`) —
 // quem traduz para "Setor Público"/"Setor Privado" é o próprio componente. O terceiro item é um ramo
 // que NÃO existe no contrato: a vitrine existe também para mostrar que ramo desconhecido aparece cru
@@ -465,6 +472,21 @@ const items = [
               />
             </VCol>
           </VRow>
+        </VCardText>
+      </SiCard>
+
+      <!-- SiSegmentedControl — alternância entre opções mutuamente exclusivas (ADR-022), ex.:
+           "Agrupar por" (LinkMatrix, migrado desta vitrine para o kit). Papel radiogroup/radio;
+           seta move seleção e foco juntos. -->
+      <SiCard class="mb-6">
+        <VCardTitle>SiSegmentedControl</VCardTitle>
+        <VCardText>
+          <SiSegmentedControl
+            v-model="segmentedControlSample"
+            aria-label="Agrupar por"
+            :options="segmentedControlOptions"
+          />
+          <p class="mt-2 text-body-2">Selecionado: {{ segmentedControlSample }}</p>
         </VCardText>
       </SiCard>
 
