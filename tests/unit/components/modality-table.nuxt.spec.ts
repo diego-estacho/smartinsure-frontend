@@ -55,6 +55,43 @@ const insurerRows: MapRow[] = [
 const MODALITY_NOTE = 'Os ramos aceitos vêm das Modalidades Importadas Ativas e não Ignoradas de cada Seguradora.'
 const INSURER_NOTE = 'Lista das Modalidades que esta Seguradora oferta hoje, com os ramos aceitos em cada uma.'
 
+// Textos de estado vazio (Task 4 v2, achado de revisão): cada um tem DUAS pontas de ternário, uma
+// por modo de agrupamento — as constantes abaixo dão nome reconhecível a cada ponta para que as
+// asserções provem qual texto saiu, não apenas que "algum" texto saiu.
+const MODALITY_PANEL_EMPTY = 'Nenhuma Seguradora oferta esta Modalidade hoje.'
+const INSURER_PANEL_EMPTY = 'Esta Seguradora não oferta nenhuma Modalidade no recorte atual.'
+const MODALITY_EMPTY_LABEL = 'Nenhuma Modalidade no catálogo.'
+const INSURER_EMPTY_LABEL = 'Nenhuma Seguradora no recorte atual.'
+
+// Linha com `children: []`: a Modalidade existe no catálogo, mas nenhuma Seguradora a oferta hoje —
+// é o cenário que a v1 cobria ("avisa que nenhuma Seguradora oferta esta Modalidade") e que a
+// reescrita da v2 perdeu sem substituto.
+const modalityRowNoOffers: MapRow[] = [
+  {
+    id: 'cccc',
+    title: 'Seguro Garantia Judicial',
+    status: 'Active',
+    branches: ['Public'],
+    summary: '0 de 7 seguradoras',
+    hint: 'Nenhuma seguradora oferta',
+    children: [],
+  },
+]
+
+// Espelho no modo Seguradora: a Seguradora existe, mas não oferta nenhuma Modalidade no recorte
+// atual.
+const insurerRowNoOffers: MapRow[] = [
+  {
+    id: 'i-2',
+    title: 'Seguradora Sem Ofertas S.A.',
+    status: null,
+    branches: [],
+    summary: '0 modalidades ofertadas',
+    hint: 'Nenhuma modalidade ofertada',
+    children: [],
+  },
+]
+
 function mountTable(props: { rows: MapRow[], groupBy: 'modality' | 'insurer' }) {
   return mountSuspended(ModalityTable, { props })
 }
@@ -188,6 +225,68 @@ describe('RN-109 — listagem do Mapa de Modalidades (modelo de linha único)', 
   })
 
   /**
+   * `panelEmptyText` é escolhido por um ternário POR MODO (RN-109/Task 4 v2). Sem estas asserções,
+   * trocar as duas pontas do ternário passaria a suíte inteira — nenhum outro teste deste arquivo
+   * monta uma linha com `children: []`. O caso Modalidade recupera a intenção do teste da v1
+   * ("avisa que nenhuma Seguradora oferta esta Modalidade") perdido na reescrita.
+   */
+  describe('texto de vazio do painel por modo (panelEmptyText)', () => {
+    it('modo Modalidade: linha sem nenhuma Seguradora ofertante, ao expandir, avisa que ninguém oferta', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: modalityRowNoOffers, groupBy: 'modality' })
+
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      expect(wrapper.text()).toContain(MODALITY_PANEL_EMPTY)
+      expect(wrapper.text()).not.toContain(INSURER_PANEL_EMPTY)
+    })
+
+    it('modo Seguradora: linha sem nenhuma Modalidade ofertada, ao expandir, avisa no recorte atual', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRowNoOffers, groupBy: 'insurer' })
+
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      expect(wrapper.text()).toContain(INSURER_PANEL_EMPTY)
+      expect(wrapper.text()).not.toContain(MODALITY_PANEL_EMPTY)
+    })
+  })
+
+  /**
+   * `emptyLabel` também é escolhido por um ternário POR MODO, e serve DOIS pontos de uso: o
+   * `#no-data` da tabela (desktop) e o parágrafo de lista vazia (mobile) — ambos precisam do texto
+   * certo, não só "algum" texto.
+   */
+  describe('rótulo de lista vazia por modo (emptyLabel)', () => {
+    it('modo Modalidade: tabela vazia (desktop) mostra "Nenhuma Modalidade no catálogo."', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: [], groupBy: 'modality' })
+
+      expect(wrapper.text()).toContain(MODALITY_EMPTY_LABEL)
+      expect(wrapper.text()).not.toContain(INSURER_EMPTY_LABEL)
+    })
+
+    it('modo Seguradora: tabela vazia (desktop) mostra "Nenhuma Seguradora no recorte atual."', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: [], groupBy: 'insurer' })
+
+      expect(wrapper.text()).toContain(INSURER_EMPTY_LABEL)
+      expect(wrapper.text()).not.toContain(MODALITY_EMPTY_LABEL)
+    })
+
+    it('mobile: o parágrafo de lista vazia usa o mesmo rótulo por modo (segundo ponto de uso)', async () => {
+      forceMobileViewport()
+      const modality = await mountTable({ rows: [], groupBy: 'modality' })
+      expect(modality.find('.si-modality-cards__empty').text()).toBe(MODALITY_EMPTY_LABEL)
+
+      const insurer = await mountTable({ rows: [], groupBy: 'insurer' })
+      expect(insurer.find('.si-modality-cards__empty').text()).toBe(INSURER_EMPTY_LABEL)
+    })
+  })
+
+  /**
    * O ponto ALTO desta task. O painel emite `<tr>` reais; se a tabela os embrulhasse num
    * `<tr><td colspan>` (como fazia a v1), teríamos `<tr>` dentro de `<tr>` — HTML inválido, e a
    * coluna de ramos do painel deixaria de coincidir com a da linha-pai. As asserções abaixo medem a
@@ -240,6 +339,24 @@ describe('RN-109 — listagem do Mapa de Modalidades (modelo de linha único)', 
 
       expect(headCells[titles.indexOf('Modalidade')]!.text()).toBe('Seguradora')
       expect(headCells[titles.indexOf('Ramos')]!.text()).toBe('Ramos aceitos')
+    })
+
+    // Simétrico ao teste acima (achado de revisão: o modo Seguradora só tinha `.toContain('Modalidade')`,
+    // uma checagem vazia na prática — a grade também traz a coluna "Modalidades" (plural, key
+    // `summary`), então a substring 'Modalidade' está SEMPRE presente no <thead> independentemente
+    // do que o cabeçalho do painel mostre. Só a checagem POSICIONAL contra o índice real das colunas
+    // do <thead> prova que o nome caiu na coluna certa.
+    it('o cabeçalho do painel (modo Seguradora) cai sob as MESMAS colunas de nome e de ramos aceitos do <thead>', async () => {
+      forceDesktopViewport()
+      const wrapper = await mountTable({ rows: insurerRows, groupBy: 'insurer' })
+      await wrapper.find('[data-test="toggle-all"]').trigger('click')
+      await nextTick()
+
+      const titles = headerTitles(wrapper)
+      const headCells = wrapper.find('.si-offer-panel__head-row').findAll('td')
+
+      expect(headCells[titles.indexOf('Seguradora')]!.text()).toBe('Modalidade')
+      expect(headCells[titles.indexOf('Ramos aceitos')]!.text()).toBe('Ramos aceitos')
     })
 
     it('as <tr> do painel são IRMÃS da linha-pai no <tbody>, nunca aninhadas dentro dela', async () => {
