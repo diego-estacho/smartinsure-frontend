@@ -34,6 +34,24 @@ mockNuxtImport('useRuntimeConfig', () => () => ({
   public: { modalityReviewQueue: flag.reviewQueue },
 }))
 
+/**
+ * `useDisplay()` deriva `mobile` de `window.innerWidth` contra o breakpoint `lg` (1280) do
+ * Vuetify — o ambiente de teste nasce em 1024, já abaixo dele, então a suíte inteira roda no
+ * caminho MOBILE por padrão (achado 2 da revisão da Task 5 v2: o caminho desktop, `SiDataTable`,
+ * nunca era exercitado). Mesmo helper de `additional-coverages-page.nuxt.spec.ts` — reaproveitado,
+ * não reescrito.
+ *
+ * `window.innerWidth` VAZA entre blocos `it()` neste ambiente: sem restaurar no teardown, a suíte
+ * passaria a depender da ORDEM de execução. Guarda o valor original uma única vez e o `afterEach`
+ * devolve exatamente esse valor.
+ */
+const ORIGINAL_INNER_WIDTH = window.innerWidth
+
+function forceDesktopViewport() {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+  window.dispatchEvent(new Event('resize'))
+}
+
 function mockSession() {
   registerEndpoint('/api/auth/session', { method: 'GET', handler: () => ({ authenticated: true }) })
 }
@@ -194,6 +212,11 @@ afterEach(() => {
   flag.reviewQueue = false
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  // `forceDesktopViewport` muda `window.innerWidth` e nada o restaurava — sem isso, a suíte
+  // passaria a depender da ordem de execução dos blocos `it()` (mesma correção de
+  // `additional-coverages-page.nuxt.spec.ts`).
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: ORIGINAL_INNER_WIDTH })
+  window.dispatchEvent(new Event('resize'))
 })
 
 describe('RN-109 — os cinco estados do corpo do Mapa de Modalidades', () => {
@@ -734,6 +757,43 @@ describe('RN-109 — "Exportar" desabilita quando não há o que exportar (mesmo
 
     expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeUndefined()
   })
+
+  // Achado 1 da revisão da Task 5 v2: `canExport` media `filteredModalities`, que no modo
+  // Modalidade é 1:1 com a listagem exibida — mas no modo Seguradora não é. Este teste morde
+  // exatamente a divergência: um recorte que deixa Modalidade(s) de pé (`filteredModalities`
+  // não-vazio) e ainda assim ZERA a lista de Seguradoras (`visibleRows` vazio) tinha de deixar
+  // "Exportar" desabilitado — e deixava HABILITADO com a versão anterior de `canExport`, baixando
+  // um CSV que não corresponde à tela "Nenhuma seguradora encontrada". Combinação NOVA do modo
+  // Seguradora — não existia no modo Modalidade, onde vazio por filtro e `canExport === false`
+  // sempre coincidem.
+  it('modo Seguradora: recorte que zera a lista de Seguradoras desabilita "Exportar" mesmo com Modalidade de pé em filteredModalities', async () => {
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeUndefined()
+
+    // Faixa 0..0 deixa só Garantia Judicial (nenhuma Seguradora ofertante) sobrevivendo em
+    // `filteredModalities` — no modo Seguradora, `toInsurerRows` não gera linha nenhuma pra ela, e
+    // a tela cai no vazio por filtro "Nenhuma seguradora encontrada".
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: null,
+      branch: null,
+      status: null,
+      minInsurers: 0,
+      maxInsurers: 0,
+    })
+    await flushAll()
+
+    expect(wrapper.find('[data-test="state-empty-filtered"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Nenhuma seguradora encontrada')
+    expect(findButton(wrapper, 'Exportar')!.attributes('disabled')).toBeDefined()
+  })
 })
 
 describe('RN-109 — a faixa de Nº de seguradoras aceita zero (que é falsy em JS)', () => {
@@ -888,6 +948,11 @@ describe('RN-109 — "Agrupar por" projeta a MESMA base filtrada em dois eixos',
 })
 
 describe('RN-109 — trocar o modo recolhe as linhas abertas e volta para a página 1', () => {
+  // CONTROLE do par: ids DISJUNTOS ('aaaa' vs 'ins-xls') — quem prova de fato que o recolhimento
+  // não depende de sorte de identificador é o teste seguinte ('recolhe MESMO quando o id da
+  // Modalidade e o da Seguradora coincidem'). Este aqui passaria mesmo se a implementação apenas
+  // fechasse a linha por não achar o id antigo na lista nova (poda de `expandedIds`) — não confie
+  // só nele para a garantia de recolhimento.
   it('recolhe a linha aberta ao trocar de modo', async () => {
     mockSession()
     mockMap(mapOf([execucao]))
@@ -981,6 +1046,90 @@ describe('RN-109 — trocar o modo recolhe as linhas abertas e volta para a pág
     // O recorte inteiro continua valendo: sobra só a Sombrero, que oferta a única Inativa.
     expect(wrapper.findComponent(ModalityTable).props('rows').map(row => row.title))
       .toEqual(['Sombrero Seguros S/A'])
+  })
+})
+
+/**
+ * Achado 2 da revisão da Task 5 v2: `window.innerWidth` nasce em 1024 (abaixo do breakpoint `lg`
+ * do Vuetify), então toda a suíte acima roda no caminho MOBILE — o `SiDataTable` do desktop nunca
+ * era exercitado nesta página. Este bloco não duplica a suíte inteira: cobre só os casos em que
+ * desktop e mobile percorrem código DIFERENTE — a expansão de linha do `ModalityTable` (`SiDataTable`
+ * com `expand-on-click`/`row-props`, não o card com `mobile-toggle`) — e reafirma, sob esse
+ * caminho, os comportamentos centrais da v2 que o restante da suíte já cobre no mobile: o
+ * segmented control, a troca de modo recolhendo linha e preservando recorte, e o rodapé contando
+ * Seguradoras.
+ */
+describe('RN-109 — caminho DESKTOP (SiDataTable): comportamentos centrais da v2', () => {
+  it('"Agrupar por" nasce em Modalidade; trocar para Seguradora recolhe a linha aberta e preserva busca/filtro/aba', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    // Segmented control presente com o padrão certo — mesma asserção da suíte mobile, agora sob o
+    // markup real do `SiDataTable` (a tabela, não os cards).
+    expect(wrapper.find('[role="radiogroup"]').attributes('aria-label')).toBe('Agrupar por')
+    expect(wrapper.find('[data-test="group-by-modality"]').attributes('aria-checked')).toBe('true')
+    expect(wrapper.find('[data-test="group-by-insurer"]').attributes('aria-checked')).toBe('false')
+
+    const tabOf = (label: string) =>
+      wrapper.findAll('[role="tab"]').find(tab => tab.text().includes(label))!
+
+    await tabOf('Inativas').trigger('click')
+    await wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]').setValue('Garantia')
+    await wrapper.findComponent(FiltersDrawer).vm.$emit('apply', {
+      insurerId: 'ins-sombrero',
+      branch: null,
+      status: null,
+      minInsurers: null,
+      maxInsurers: null,
+    })
+    await flushAll()
+
+    // Expande a única linha da tabela — no caminho DESKTOP não há um alvo por-linha equivalente ao
+    // `mobile-toggle`; `toggle-all` aciona a MESMA `v-model:expanded` do `SiDataTable`
+    // (`expand-on-click`/`row-props`) que uma linha clicada acionaria, e é o padrão já usado pelas
+    // asserções de desktop de `modality-table.nuxt.spec.ts`.
+    await wrapper.find('[data-test="toggle-all"]').trigger('click')
+    await flushAll()
+    expect(wrapper.find('tbody tr.v-data-table__tr').attributes('aria-expanded')).toBe('true')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // O modo mudou de fato...
+    expect(wrapper.findComponent(ModalityTable).props('groupBy')).toBe('insurer')
+    // ...a linha nova nasce FECHADA — a tabela é REMONTADA por `:key="groupBy"` na página, e é essa
+    // remontagem (não a poda de `expandedIds`) que garante o recolhimento também no desktop...
+    expect(wrapper.find('tbody tr.v-data-table__tr').attributes('aria-expanded')).toBe('false')
+    // ...e nada do recorte foi junto: busca, filtro do drawer e aba continuam valendo.
+    expect((wrapper.find('input[placeholder="Buscar por modalidade ou seguradora"]').element as HTMLInputElement).value)
+      .toBe('Garantia')
+    expect(findButton(wrapper, 'Filtros avançados')!.text()).toContain('1')
+    expect(tabOf('Inativas').attributes('aria-selected')).toBe('true')
+    expect(wrapper.findComponent(ModalityTable).props('rows').map(row => row.title))
+      .toEqual(['Sombrero Seguros S/A'])
+  })
+
+  it('o rodapé conta Seguradoras no modo Seguradora também no caminho desktop', async () => {
+    forceDesktopViewport()
+    mockSession()
+    mockMap(mapOf(threeModalities))
+
+    const wrapper = await mountSuspended(PageHarness, { route: '/mapa-de-modalidades', attachTo: document.body })
+    await flushAll()
+
+    expect(wrapper.text()).toContain('Exibindo 1–3 de 3')
+
+    await wrapper.find('[data-test="group-by-insurer"]').trigger('click')
+    await flushAll()
+
+    // Três Modalidades, duas Seguradoras ofertantes — um rodapé preso a `filteredModalities`
+    // continuaria dizendo "de 3" enquanto a lista (agora via `SiDataTable`) mostra 2 linhas.
+    expect(wrapper.text()).toContain('Exibindo 1–2 de 2')
+    expect(wrapper.text()).not.toContain('Exibindo 1–3 de 3')
   })
 })
 

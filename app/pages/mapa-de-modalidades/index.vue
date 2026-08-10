@@ -245,12 +245,21 @@ const emptyFilteredTitle = computed(() =>
 
 const showFiltersCard = computed(() => listState.value === 'data' && !isEmptyFirstUse.value)
 
-// "Exportar" só faz sentido havendo alguma Modalidade no recorte atual: sem isso, o clique baixa
-// um CSV com só o cabeçalho durante o carregamento, no erro da primeira carga, no vazio de
-// primeiro uso e no vazio por filtro. Mesmo critério da tela irmã (Coberturas Adicionais
-// desabilita "Exportar" quando a aba ativa não teria CSV correspondente): desabilita quando não
-// há o que exportar.
-const canExport = computed(() => filteredModalities.value.length > 0)
+// "Exportar" só faz sentido havendo alguma linha no recorte do MODO ATIVO: mede `visibleRows`, a
+// MESMA lista que alimenta a paginação e o rodapé — nunca `filteredModalities`. No modo Modalidade
+// os dois são idênticos byte a byte (`toModalityRows` gera uma linha por Modalidade sobrevivente,
+// 1:1 com `filteredModalities`, nunca menos). No modo Seguradora, não: um recorte pode deixar
+// Modalidade(s) de pé em `filteredModalities` e ainda assim zerar `visibleRows` (ex.: faixa
+// minInsurers/maxInsurers = 0..0, que só sobrevive Modalidade sem ofertante — mesmo cenário de
+// `isEmptyFiltered` acima). Medir `filteredModalities` deixava "Exportar" HABILITADO sobre uma tela
+// mostrando "Nenhuma seguradora encontrada", baixando um CSV que não corresponde ao que está na
+// tela — contradizendo o próprio motivo desta guarda existir (correção de revisão da Task 5 v2;
+// essa combinação é NOVA do modo Seguradora, não algo que já existisse no modo Modalidade). O CSV
+// em si não muda um byte: `exportCsv` continua chamando `buildOffersCsv(filteredModalities.value)`
+// — só a guarda do botão passou a olhar a lista certa. Mesmo critério da tela irmã (Coberturas
+// Adicionais desabilita "Exportar" quando a aba ativa não teria CSV correspondente): desabilita
+// quando não há o que exportar NA TELA.
+const canExport = computed(() => visibleRows.value.length > 0)
 
 const pageResult = computed(() => paginate(visibleRows.value, page.value, pageSize.value))
 
