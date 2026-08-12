@@ -9,10 +9,13 @@ export type IgnoreImportedModalityResponse = components['schemas']['IgnoreImport
 export type RestoreImportedModalityResponse = components['schemas']['RestoreImportedModalityResponse']
 
 /**
- * Mapa de Modalidades (RN-036) + Fila de Revisão (RN-037). A matriz Seguradoras × Modalidades e
- * o recorte de exceções (importadas sem Modalidade vinculada) vêm juntos do backend, que deriva
- * oferta e ramos e já agrega uma entrada por Seguradora (count/origins) — nenhuma regra de negócio
- * no cliente. Como o vínculo vem pronto da Modalidade Global (ADR-061), a Fila trata só de
+ * Mapa de Modalidades (RN-109) + Fila de Revisão (RN-037). A listagem do catálogo inteiro
+ * (Modalidades Ativas e Inativas) e o recorte de exceções (importadas sem Modalidade vinculada)
+ * vêm juntos do backend, que deriva oferta (RN-036) e ramos e já agrega uma entrada por Seguradora
+ * — com razão social e nome fantasia (`insurerTradeName`), contagem de origens e os ramos que
+ * aquela Seguradora aceita na Modalidade (`acceptedBranches`) —, além do denominador da cobertura
+ * (`totalActiveInsurers`, só Seguradoras Ativas). Nenhuma regra de negócio no cliente: a tela só
+ * renderiza. Como o vínculo vem pronto da Modalidade Global (ADR-061), a Fila trata só de
  * curadoria: Reatribuir (override manual para outra Modalidade), Ignorar e Reativar — todas
  * decisões humanas confirmadas no servidor. Acesso a dados só pelo BFF Nitro (ADR-008);
  * status/ramo por nome estável (ADR-004).

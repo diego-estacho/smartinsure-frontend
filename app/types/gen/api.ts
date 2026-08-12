@@ -3948,9 +3948,11 @@ export interface components {
             /** Format: uuid */
             insurerId: string;
             insurerName: string;
+            insurerTradeName: null | string;
             /** Format: int32 */
             count: number | string;
             origins: string[];
+            acceptedBranches: string[];
         };
         ModalityImportSummaryResponse: {
             /** Format: int32 */
@@ -3980,6 +3982,8 @@ export interface components {
         ModalityMapResponse: {
             modalities: components["schemas"]["ModalityMapEntryResponse"][];
             pending: components["schemas"]["PendingImportedModalityResponse"][];
+            /** Format: int32 */
+            totalActiveInsurers: number | string;
         };
         PagedResponseOfBrokerageInsurerEnablementListItemResponse: {
             items: components["schemas"]["BrokerageInsurerEnablementListItemResponse"][];

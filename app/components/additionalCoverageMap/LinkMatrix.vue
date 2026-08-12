@@ -12,8 +12,8 @@
  *
  * Desktop: cabeçalho de grupo sticky + corpo com `max-block-size: 380px` e scroll interno — é o
  * que segura ~50 vínculos sem estourar a página. Mobile (`useDisplay().mobile`, ADR-017): sem
- * limite de altura, o card cresce; sem scroll interno; só os BOTÕES de troca de agrupamento
- * (`.si-link-matrix__group-toggle`) são desktop-only — no mobile eles ficariam abaixo do alvo de
+ * limite de altura, o card cresce; sem scroll interno; só o `SiSegmentedControl` de troca de
+ * agrupamento é desktop-only — no mobile ele ficaria abaixo do alvo de
  * toque mínimo de 44px, então a matriz só é exibida já agrupada por Seguradora (o padrão). O
  * resumo (`panelSummary`, "X de N vínculos") continua visível nos dois caminhos (Important 3,
  * code review final): é o único sinal de que existem vínculos escondidos pelo filtro quando a
@@ -42,6 +42,27 @@ const { mobile } = useDisplay()
 
 type GroupAxis = 'insurer' | 'modality'
 const groupAxis = ref<GroupAxis>('insurer')
+
+/**
+ * `SiSegmentedControl` fala `string` genérico (v-model + options.value); o v-model exposto aqui
+ * estreita de volta pro union `GroupAxis` — o `set` só é alcançado com um dos dois `value` das
+ * `groupOptions` abaixo, então o `if` nunca deixa passar outra coisa, mas mantém o tipo do `ref`
+ * preciso pro resto do componente (freeAxisLabel, freeAxisValue, groups).
+ */
+const groupAxisModel = computed<string>({
+  get: () => groupAxis.value,
+  set: (value) => {
+    if (value === 'insurer' || value === 'modality') groupAxis.value = value
+  },
+})
+
+// `data-test` preservado por opção (ADR-022 — de-para): os testes de Coberturas Adicionais
+// dependem de `group-by-insurer`/`group-by-modality` existirem, e a migração para o componente de
+// kit não pode quebrá-los.
+const groupOptions = [
+  { label: 'Agrupar por seguradora', value: 'insurer', dataTest: 'group-by-insurer' },
+  { label: 'Agrupar por modalidade', value: 'modality', dataTest: 'group-by-modality' },
+]
 
 const insurerCount = computed(() => new Set(props.links.map(link => link.insurerId)).size)
 
@@ -109,38 +130,19 @@ const groups = computed<LinkGroup[]>(() => {
 
 <template>
   <div class="si-link-matrix">
-    <!-- O resumo (Important 3) fica visível nos dois caminhos — só os BOTÕES de agrupamento são
-         desktop-only (ADR-017): no mobile eles ficariam abaixo do alvo de toque mínimo de 44px;
-         a matriz mobile já vem agrupada por Seguradora (o padrão), só a troca de eixo não está
-         disponível lá. -->
+    <!-- O resumo (Important 3) fica visível nos dois caminhos — só o `SiSegmentedControl` de
+         agrupamento é desktop-only (ADR-017): no mobile ele ficaria abaixo do alvo de toque mínimo
+         de 44px; a matriz mobile já vem agrupada por Seguradora (o padrão), só a troca de eixo não
+         está disponível lá. -->
     <div class="si-link-matrix__bar">
       <span class="si-link-matrix__summary">{{ panelSummary }}</span>
 
-      <div
+      <SiSegmentedControl
         v-if="!mobile"
-        class="si-link-matrix__group-toggle"
-        role="group"
+        v-model="groupAxisModel"
         aria-label="Agrupar vínculos por"
-      >
-        <SiButton
-          data-test="group-by-insurer"
-          size="small"
-          :variant="groupAxis === 'insurer' ? 'flat' : 'outlined'"
-          :color="groupAxis === 'insurer' ? 'charcoal' : 'secondary'"
-          @click="groupAxis = 'insurer'"
-        >
-          Agrupar por seguradora
-        </SiButton>
-        <SiButton
-          data-test="group-by-modality"
-          size="small"
-          :variant="groupAxis === 'modality' ? 'flat' : 'outlined'"
-          :color="groupAxis === 'modality' ? 'charcoal' : 'secondary'"
-          @click="groupAxis = 'modality'"
-        >
-          Agrupar por modalidade
-        </SiButton>
-      </div>
+        :options="groupOptions"
+      />
     </div>
 
     <p
@@ -309,12 +311,6 @@ const groups = computed<LinkGroup[]>(() => {
 .si-link-matrix__summary {
   font-size: var(--si-fs-caption);
   color: rgba(var(--v-theme-on-surface), 0.6);
-}
-
-.si-link-matrix__group-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--si-space-2);
 }
 
 .si-link-matrix__empty {

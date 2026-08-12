@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 describe('RN-036/RN-037 Mapa de Modalidades - composable useModalityMap', () => {
-  it('carrega o mapa (matriz + Fila) via BFF', async () => {
+  it('carrega o mapa (listagem de Modalidades + Fila) via BFF', async () => {
     fetchMock.mockResolvedValueOnce({ modalities: [], pending: [] })
     const { getModalityMap } = useModalityMap(api)
 
